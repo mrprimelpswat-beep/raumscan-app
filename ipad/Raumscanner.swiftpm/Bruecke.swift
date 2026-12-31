@@ -29,9 +29,10 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard let d = m.body as? [String: Any], let art = d["art"] as? String else { return replyHandler(nil, "unbekannt") }
         switch art {
-        case "geraet": bereit = true; replyHandler(["lidar": lidar, "netz": lidar && Messung.netzGeht, "foto3d": MainActor.assumeIsolated { Aufnahme.geht }, "foto3dWand": MainActor.assumeIsolated { Aufnahme.wandGeht }, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
+        case "geraet": bereit = true; replyHandler(["lidar": lidar, "netz": lidar && Messung.netzGeht, "plan": lidar && Raumplan.geht, "foto3d": MainActor.assumeIsolated { Aufnahme.geht }, "foto3dWand": MainActor.assumeIsolated { Aufnahme.wandGeht }, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
         case "jsfehler": notiere("Skript: \(d["text"] as? String ?? "?")"); replyHandler(true, nil)
-        case "start": kamera = true; messung.start(neu: d["neu"] as? Bool ?? false, netzNeu: d["netzNeu"] as? Bool ?? false); replyHandler(true, nil)
+        case "start": kamera = true; messung.start(neu: d["neu"] as? Bool ?? false, netzNeu: d["netzNeu"] as? Bool ?? false, mitPlan: d["plan"] as? Bool ?? false); replyHandler(true, nil)
+        case "planEnde": messung.planEnde { replyHandler($0, nil) }
         case "takt": messung.takt = d["an"] as? Bool ?? false; messung.scharf = messung.takt && d["scharf"] as? Bool ?? false; replyHandler(true, nil)
         case "halt": messung.halt(); replyHandler(true, nil)
         case "waende": messung.zeichne(d); messung.punkte(d["punkte"] as? [[Double]] ?? [], an: d["an"] as? Int ?? -1); replyHandler(true, nil)

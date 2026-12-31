@@ -54,3 +54,11 @@ jobs:
         run: |
           cd ipad/test # die USDZ-Dateien baut modell.py; sie liegen fertig bei, weil es die Bibliothek nicht für jeden Mac gibt
           swiftc -swift-version 5 modell/main.swift ../Raumscanner.swiftpm/Fotomodell.swift -o /tmp/pruefung && /tmp/pruefung modell
+  feinnetz:
+    runs-on: ubuntu-24.04
+    container: swift:6.0.3
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Feines Netz gegen ein künstliches Zimmer prüfen
+        run: cd ipad && swiftc -O -swift-version 5 test/feinnetz/main.swift Raumscanner.swiftpm/Feinnetz.swift -o /tmp/pruefung && /tmp/pruefung

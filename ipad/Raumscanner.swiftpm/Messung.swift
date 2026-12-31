@@ -24,7 +24,11 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
     private var beschaeftigt = false
     private lazy var codes = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
 
-    func start(neu: Bool, netzNeu: Bool) {
+    /// Apples Raumerkennung läuft auf derselben Kamera mit. Liefert sie keine Tiefenbilder, wird sie nach wenigen Sekunden abgeschaltet und alles geht ohne sie weiter.
+    private lazy var plan = Raumplan(bild.session) { [weak self] in self?.melde($0) }
+    private var planSeit = 0.0, planStufe = 0, tiefeZuletzt = 0.0, bildstand = 0.0, fein: Feinnetz?
+
+    func start(neu: Bool, netzNeu: Bool, mitPlan: Bool = false) {
         guard ARWorldTrackingConfiguration.isSupported else { return }
         let c = ARWorldTrackingConfiguration()
         c.worldAlignment = .gravity
@@ -32,12 +36,34 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
         if Self.geht { c.frameSemantics = [.sceneDepth] }
         if Self.netzGeht { c.sceneReconstruction = .meshWithClassification }
         if let f = ARWorldTrackingConfiguration.supportedVideoFormats.filter({ $0.framesPerSecond >= 30 && $0.imageResolution.width <= 1920 }).max(by: { $0.imageResolution.width * $0.imageResolution.height < $1.imageResolution.width * $1.imageResolution.height }) { c.videoFormat = f }
+        plan.abbruch(); eigene = c
         bild.session.run(c, options: neu ? [.resetTracking, .removeExistingAnchors] : netzNeu ? [.resetSceneReconstruction] : [])
-        laeuft = true
+        laeuft = true; planStufe = 0
+        if neu || netzNeu || fein == nil { fein = mitPlan ? Feinnetz() : nil }
+        if mitPlan, Raumplan.geht, Self.geht { plan.start(); planStufe = 1; planSeit = CACurrentMediaTime(); tiefeZuletzt = planSeit }
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
+    private var eigene: ARWorldTrackingConfiguration?
+    /// Bekommt die eigene Messung noch Tiefenbilder? Sonst erst die Kamera um Tiefe und Netz ergänzen, dann notfalls auf Apples Erkennung verzichten.
+    private func wache() {
+        guard planStufe > 0, planStufe < 3 else { return }
+        let jetzt = CACurrentMediaTime(), s = bild.session
+        if planStufe == 1, jetzt - planSeit > 1 {
+            planStufe = 2; planSeit = jetzt
+            if let k = s.configuration as? ARWorldTrackingConfiguration, !k.frameSemantics.contains(.sceneDepth) || (Self.netzGeht && k.sceneReconstruction != .meshWithClassification) {
+                k.frameSemantics.insert(.sceneDepth); if Self.netzGeht { k.sceneReconstruction = .meshWithClassification }; s.run(k)
+            }
+        } else if planStufe == 2, jetzt - planSeit > 3, jetzt - tiefeZuletzt > 2.5 {
+            planStufe = 3; plan.abbruch(); if let c = eigene { s.run(c) }
+            melde(["art": "ohneplan"])
+        }
+    }
+    /// Raum abschließen. Die Kamera läuft weiter, der nächste Raum liegt im selben Koordinatensystem.
+    func planEnde(_ f: @escaping ([String: Any]?) -> Void) { planStufe = 0; plan.ende(f) }
+
     func halt() {
+        plan.abbruch(); planStufe = 0; fein = nil
         if laeuft { bild.session.pause() }
         laeuft = false; takt = false; suchtCode = false; scharf = false
         UIApplication.shared.isIdleTimerDisabled = false
@@ -45,7 +71,12 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
 
     // MARK: Bilder aus der Kamera
 
-    func session(_ session: ARSession, didUpdate frame: ARFrame) {
+    func session(_ session: ARSession, didUpdate frame: ARFrame) { neuesBild(frame) }
+    /// Falls die Raumerkennung die Meldungen der Kamera für sich beansprucht, kommen die Bilder trotzdem über die Anzeige.
+    func renderer(_ r: SCNSceneRenderer, updateAtTime time: TimeInterval) { DispatchQueue.main.async { [weak self] in if let self, self.laeuft, let f = self.bild.session.currentFrame { self.neuesBild(f) } } }
+    private func neuesBild(_ frame: ARFrame) {
+        guard frame.timestamp > bildstand else { return }
+        bildstand = frame.timestamp; if frame.sceneDepth != nil { tiefeZuletzt = CACurrentMediaTime() }; wache()
         let ruhig = verwackelt(frame) < 1.6
         if takt { streifen.simdPosition = simd_make_float3(frame.camera.transform.columns.3) }
         if let f = foto { foto = nil; f(frame.capturedImage, frame.camera) }
@@ -64,13 +95,15 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
         m["K"] = [k[0][0], k[1][1], k[2][0], k[2][1]].map(Double.init); m["B"] = [r.width, r.height]
         guard case .normal = frame.camera.trackingState, let t = frame.sceneDepth, let g = t.confidenceMap else { melde(m); return }
         beschaeftigt = true
-        let tiefe = t.depthMap, farbe = frame.capturedImage, bildNr = ruhig && lohnt(frame) ? UUID().uuidString.lowercased() : nil
+        let tiefe = t.depthMap, farbe = frame.capturedImage, bildNr = ruhig && lohnt(frame) ? UUID().uuidString.lowercased() : nil, netz = ruhig ? fein : nil, M = frame.camera.transform
         arbeit.async { [self] in
             if let n = bildNr, let j = Ablage.jpeg(CIImage(cvPixelBuffer: farbe), 0.85), (try? j.write(to: Ablage.foto(n))) != nil { m["bild"] = n }
             let (d, w, h) = Self.klein(tiefe, g)
             m["w"] = w; m["h"] = h; m["T"] = d.base64EncodedString()
             if let f = Self.farben(farbe, w, h) { m["F"] = f.base64EncodedString() }
-            DispatchQueue.main.async { self.beschaeftigt = false; if self.takt { self.melde(m) } }
+            DispatchQueue.main.async { if self.takt { self.melde(m) } }
+            if let n = netz { let (T, W, H) = Self.voll(tiefe, g), s = Float(W) / Float(r.width); if W > 0 { n.dazu(tiefe: T, farbe: Self.farben(farbe, W, H).map { [UInt8]($0) } ?? [], w: W, h: H, K: [k[0][0] * s, k[1][1] * s, k[2][0] * s, k[2][1] * s], M: M) } }
+            DispatchQueue.main.async { self.beschaeftigt = false }
         }
     }
 
@@ -121,6 +154,17 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
             }
         }
         return (a.withUnsafeBufferPointer { Data(buffer: $0) }, w / 2, h / 2)
+    }
+
+    /// Alle Messpunkte in Metern für das feine Netz, 0 = unsicher.
+    static func voll(_ tiefe: CVPixelBuffer, _ guete: CVPixelBuffer) -> ([Float], Int, Int) {
+        CVPixelBufferLockBaseAddress(tiefe, .readOnly); CVPixelBufferLockBaseAddress(guete, .readOnly)
+        defer { CVPixelBufferUnlockBaseAddress(tiefe, .readOnly); CVPixelBufferUnlockBaseAddress(guete, .readOnly) }
+        let w = CVPixelBufferGetWidth(tiefe), h = CVPixelBufferGetHeight(tiefe), zt = CVPixelBufferGetBytesPerRow(tiefe) / 4, zg = CVPixelBufferGetBytesPerRow(guete)
+        guard let t = CVPixelBufferGetBaseAddress(tiefe)?.assumingMemoryBound(to: Float32.self), let g = CVPixelBufferGetBaseAddress(guete)?.assumingMemoryBound(to: UInt8.self) else { return ([], 0, 0) }
+        var a = [Float](repeating: 0, count: w * h)
+        for y in 0..<h { for x in 0..<w { let v = t[y * zt + x], s = g[y * zg + x]; if v.isFinite, s >= 2 || (s == 1 && v < 2) { a[y * w + x] = v } } }
+        return (a, w, h)
     }
 
     /// Je Tiefenpunkt eine Farbe (RGB) aus dem Kamerabild.
@@ -175,6 +219,16 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
 
     /// Alle Netzteile in einer Datei: "RN1", Zahl der Ecken und Dreiecke, Ecken in Weltmaß, Dreiecke, Klasse je Dreieck.
     func netz(nach u: URL, _ fertig: @escaping (Int) -> Void) {
+        if let f = fein, laeuft {
+            fein = nil
+            return arbeit.async {
+                if f.bilder > 20, !f.voll {
+                    let n = f.vereinfacht(Feinnetz.ohneKruemel(f.netz()))
+                    if n.dreiecke.count > 3000, (try? Feinnetz.datei(n).write(to: u, options: .atomic)) != nil { return DispatchQueue.main.async { fertig(n.dreiecke.count / 3) } }
+                }
+                DispatchQueue.main.async { self.netz(nach: u, fertig) } // zu großer Raum oder zu wenig Bilder: das Netz von ARKit nehmen
+            }
+        }
         let teile = laeuft ? (bild.session.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []) : []
         guard !teile.isEmpty else { return fertig(0) }
         arbeit.async {
