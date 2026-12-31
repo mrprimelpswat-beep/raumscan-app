@@ -31,11 +31,13 @@ svg.plan { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-se
 .plan .boden { fill: var(--boden); } .plan .wand { fill: none; stroke: var(--wand); stroke-linejoin: miter; } .plan .wand.neu { stroke: var(--rot); } .plan .wand.abbruch { stroke: var(--gelb); stroke-dasharray: .25 .15; opacity: .8; }
 .plan .loch { fill: var(--plan); } .plan .glas { stroke: var(--glas); stroke-width: .025; } .plan .fein { stroke: var(--wand); stroke-width: .025; } .plan .blatt { stroke: var(--wand); stroke-width: .045; } .plan .bogen { fill: none; stroke: var(--mass); stroke-width: .018; }
 .plan .treppe rect, .plan .treppe line, .plan .lauf { fill: none; stroke: var(--mass); stroke-width: .022; } .plan .lauf { stroke-width: .035; }
+.plan .moebel rect { fill: var(--plan); stroke: var(--mass); stroke-width: .025; } .plan .moebel line { stroke: var(--mass); stroke-width: .018; } .plan .moebel.wahl rect { stroke: var(--gruen); stroke-width: .06; }
 .plan text { fill: var(--text); text-anchor: middle; } .plan .name { font-weight: 600; } .plan .fl { fill: var(--leise); } .plan .warn, .plan .dunkel .fl { fill: var(--rot); }
 .plan .raum text, .plan .frage text { paint-order: stroke; stroke: var(--boden); stroke-width: .08; stroke-linejoin: round; }
 .plan .mass line { stroke: var(--mass); stroke-width: .014; } .plan .mass .strich { stroke: var(--text); stroke-width: .035; } .plan .mass text { fill: var(--text); }
 .plan .nord circle, .plan .nord path { fill: none; stroke: var(--mass); stroke-width: .02; } .plan .nord .voll { fill: var(--mass); }
 .plan .frage circle { fill: var(--gelb); } .plan .frage text { fill: var(--gelb); font-weight: 600; } .plan .frage circle + text { fill: var(--blatt); stroke: none; }
+.zwei { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; } .zwei button[aria-pressed=true] { background: var(--gruen-hell); border: 2px solid var(--gruen); font-weight: 600; } .stuecke { display: flex; flex-wrap: wrap; gap: 8px; } .stuecke button { font-size: 15px; }
 /* Kamera */
 #ar { position: fixed; inset: 0; color: #fff; touch-action: manipulation; user-select: none; } #bild { position: absolute; inset: 0; width: 100%; height: 100%; }
 .oben, .unten { position: absolute; left: 12px; right: 12px; display: grid; gap: 8px; } .oben { top: calc(12px + env(safe-area-inset-top)); } .unten { bottom: calc(16px + env(safe-area-inset-bottom)); }

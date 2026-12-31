@@ -27,6 +27,8 @@ export function lesen(roh) {
   for (const r of roh.raeume ?? []) if (r?.length > 2) p.raeume.push([String(r[0]), z(r[1], 0), z(r[2], 0)]);
   for (const f of roh.frage ?? []) if (f?.length > 1) p.frage.push([z(f[0], 0), z(f[1], 0), String(f[2] ?? "?")]);
   if (Array.isArray(roh.tragend)) p.tragend = roh.tragend.filter(gibt);
+  const mo = (roh.moebel ?? []).filter((m) => m?.length > 4 && m[3] > 0 && m[4] > 0).map((m) => [String(m[0]), z(m[1], 0), z(m[2], 0), z(m[3], 1), z(m[4], .6), z(m[5], 0)]);
+  if (mo.length) { p.moebel = mo; if (roh.moebelAus) p.moebelAus = true; }
   if (roh.dach?.form) p.dach = { form: roh.dach.form, neigung: Math.min(z(roh.dach.neigung, 35), 70), first: roh.dach.first === "y" ? "y" : "x" };
   if (roh.treppe?.length >= 4) p.treppe = [z(roh.treppe[0], 0), z(roh.treppe[1], 0), z(roh.treppe[2], 1), z(roh.treppe[3], 3), roh.treppe[4] || "n"];
   return p;
@@ -162,6 +164,14 @@ export function zeichne(p, opt = {}) {
     s.append(t);
   }
 
+  if (!p.moebelAus) p.moebel?.forEach(([art, x, y, b, t, w], i) => { // Vorderkante liegt bei Drehung 0 unten
+    const m = el("g", { class: "moebel" + (opt.wahl === "m" + i ? " wahl" : ""), "data-id": "m" + i, transform: `translate(${rund(x)} ${rund(-y)}) rotate(${-w})` }, [el("title", {}, `${art} ${b.toFixed(2).replace(".", ",")} × ${t.toFixed(2).replace(".", ",")} m`), el("rect", { x: -b / 2, y: -t / 2, width: b, height: t, rx: Math.min(b, t) * .06 })]), s_ = (x1, y1, x2, y2) => m.append(el("line", { x1: rund(x1), y1: rund(y1), x2: rund(x2), y2: rund(y2) }));
+    if (art === "Bett") s_(-b / 2, -t / 2 + Math.min(.45, t / 3), b / 2, -t / 2 + Math.min(.45, t / 3));
+    else if (/Sofa|Sessel|Stuhl/.test(art)) s_(-b / 2, -t / 2 + t * .22, b / 2, -t / 2 + t * .22);
+    else if (/chrank|Regal/.test(art)) { s_(-b / 2, t / 2, b / 2, -t / 2); if (art !== "Regal") s_(-b / 2, -t / 2, b / 2, t / 2); }
+    s.append(m);
+  });
+
   // Wände: Außenwand als geschlossener Zug (saubere Ecken), Innenwände bis zur Achse der Anschlusswand
   if (p.aussen) s.append(el("path", { d: "M" + ecken(ws.filter((w) => w.id[0] === "a")).map(P).join("L") + "Z", class: "wand", "stroke-width": p.aussen.d }));
   for (const w of ws) {
@@ -175,7 +185,8 @@ export function zeichne(p, opt = {}) {
     for (const q of [-d, -d * 0.15, d * 0.15, d]) e.append(linie(an(w, t - b / 2, q), an(w, t + b / 2, q), Math.abs(q) < d ? "glas" : "fein"));
     s.append(e);
   });
-  const boegen = []; // Türflügel: Beschriftungen weichen ihnen aus
+  const boegen = []; // Türflügel und Möbel: Beschriftungen weichen ihnen aus
+  if (!p.moebelAus) p.moebel?.forEach(([, x, y, b, t, w]) => { const c = Math.abs(Math.cos((w * Math.PI) / 180)), q = Math.abs(Math.sin((w * Math.PI) / 180)), X = (b * c + t * q) / 2, Y = (b * q + t * c) / 2; boegen.push([x - X, x + X, y - Y, y + Y]); });
   p.tueren.forEach(([id, t, b, an_, auf], i) => {
     const w = wand[id], d = w.d / 2, sinn = auf === "aussen" ? -1 : 1, e = el("g", { class: "oeffnung" + (opt.wahl === "t" + i ? " wahl" : ""), "data-id": "t" + i });
     const band = an_ === "li" ? t - b / 2 : t + b / 2, zu = an_ === "li" ? t + b / 2 : t - b / 2;
