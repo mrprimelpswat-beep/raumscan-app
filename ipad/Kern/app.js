@@ -3,7 +3,7 @@ import { Durchgang, projektion, aufrecht, ergebnis, kante, kontrolle, alsRaum } 
 import { stufeEin } from "./wolke.js";
 import { planAus } from "./scan.js";
 import { lesen, zeichne } from "./plan.js";
-export const STAND = "1.1", NAMEN = ["Wohnzimmer", "Küche", "Bad", "Schlafzimmer", "Kinderzimmer", "Flur", "WC", "Büro", "Abstellraum", "Keller"];
+export const STAND = "1.2", NAMEN = ["Wohnzimmer", "Küche", "Bad", "Schlafzimmer", "Kinderzimmer", "Flur", "WC", "Büro", "Abstellraum", "Keller"];
 const MAX = 260, app = document.getElementById("app"), S = "http://www.w3.org/2000/svg";
 const ruf = (art, d = {}) => webkit.messageHandlers.geraet.postMessage({ art, ...d });
 const h = (n, w = {}, ...k) => { const e = document.createElement(n); for (const [a, b] of Object.entries(w)) if (a.startsWith("on")) e[a] = b; else if (b === true) e.setAttribute(a, ""); else if (b !== false && b != null) e.setAttribute(a, b); e.append(...k.flat().filter((x) => x != null && x !== false)); return e; };

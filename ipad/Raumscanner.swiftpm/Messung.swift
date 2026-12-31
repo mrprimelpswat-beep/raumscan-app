@@ -5,20 +5,18 @@ import SwiftUI
 /// Kamera und LiDAR. Rechnet nichts aus, sondern reicht Tiefenbilder mit genauer Lage an den Messkern weiter.
 final class Messung: NSObject, ARSessionDelegate {
     static let geht = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
-    let bild = ARSCNView(frame: .zero)
+    /// Entsteht erst beim ersten Scan. So hängt der Start der App nicht an der Kamera.
+    private(set) lazy var bild: ARSCNView = {
+        let v = ARSCNView(frame: .zero)
+        v.session.delegate = self; v.scene.rootNode.addChildNode(waende); v.rendersContinuously = true
+        return v
+    }()
     var melde: ([String: Any]) -> Void = { _ in }
     var takt = false, suchtCode = false
     private var zuletzt = 0.0, codeZuletzt = 0.0, laeuft = false, foto: ((CVPixelBuffer, ARCamera) -> Void)?
     private let arbeit = DispatchQueue(label: "messung", qos: .userInitiated), waende = SCNNode()
     private var beschaeftigt = false
-    private let codes = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
-
-    override init() {
-        super.init()
-        bild.session.delegate = self
-        bild.scene.rootNode.addChildNode(waende)
-        bild.rendersContinuously = true
-    }
+    private lazy var codes = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
 
     func start(neu: Bool) {
         guard ARWorldTrackingConfiguration.isSupported else { return }
@@ -33,7 +31,7 @@ final class Messung: NSObject, ARSessionDelegate {
     }
 
     func halt() {
-        bild.session.pause()
+        if laeuft { bild.session.pause() }
         laeuft = false; takt = false; suchtCode = false
         UIApplication.shared.isIdleTimerDisabled = false
     }

@@ -6,7 +6,8 @@ import WebKit
 final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply, WKURLSchemeHandler, WKUIDelegate, WKNavigationDelegate {
     let messung = Messung(), post = Post()
     weak var web: WKWebView?
-    @Published private(set) var bereit = false
+    @Published private(set) var bereit = false, kamera = false
+    private var lidar = false
     private(set) var protokoll: [String] = []
     private var datei: ((String?) -> Void)?
 
@@ -26,9 +27,9 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard let d = m.body as? [String: Any], let art = d["art"] as? String else { return replyHandler(nil, "unbekannt") }
         switch art {
-        case "geraet": bereit = true; replyHandler(["lidar": Messung.geht, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
+        case "geraet": bereit = true; replyHandler(["lidar": lidar, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
         case "jsfehler": notiere("Skript: \(d["text"] as? String ?? "?")"); replyHandler(true, nil)
-        case "start": messung.start(neu: d["neu"] as? Bool ?? false); replyHandler(true, nil)
+        case "start": kamera = true; messung.start(neu: d["neu"] as? Bool ?? false); replyHandler(true, nil)
         case "takt": messung.takt = d["an"] as? Bool ?? false; replyHandler(true, nil)
         case "halt": messung.halt(); replyHandler(true, nil)
         case "waende": messung.zeichne(d); replyHandler(true, nil)
@@ -59,8 +60,9 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
 
     // MARK: Start der Oberfläche
 
+    func pruefeSensor() { lidar = Messung.geht }
     func lade() {
-        protokoll = ["Raumscanner 1.1, \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(Messung.geht ? "ja" : "nein")"]
+        protokoll = ["Raumscanner 1.2, \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(lidar ? "ja" : "nein")"]
         web?.load(URLRequest(url: URL(string: "raum://app/index.html")!))
     }
     private func notiere(_ t: String) { if protokoll.count < 40 { protokoll.append(t) } }

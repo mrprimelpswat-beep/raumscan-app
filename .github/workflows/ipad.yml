@@ -15,6 +15,13 @@ jobs:
           python3 ipad/packen.py --pruefe
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
           cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -destination 'generic/platform=iOS' -derivedDataPath /tmp/d CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|warning: |BUILD" | sort -u | head -60; test "${PIPESTATUS[0]}" = 0
+      - name: App-Datei für die Installation am PC
+        run: |
+          cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -configuration Release -destination 'generic/platform=iOS' -derivedDataPath /tmp/r CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|BUILD" | sort -u
+          A=$(find /tmp/r/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1); mkdir -p /tmp/ipa/Payload && cp -R "$A" /tmp/ipa/Payload/Raumscanner.app && cd /tmp/ipa && zip -qry Raumscanner.ipa Payload
+          ls -la Raumscanner.ipa Payload/Raumscanner.app; plutil -p Payload/Raumscanner.app/Info.plist; lipo -info Payload/Raumscanner.app/Raumscanner; otool -L Payload/Raumscanner.app/Raumscanner | grep -v "/System/Library/Frameworks"
+      - uses: actions/upload-artifact@v4
+        with: { name: app, path: /tmp/ipa/Raumscanner.ipa }
       - name: Im Simulator starten
         run: |
           cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/s CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|BUILD" | sort -u
