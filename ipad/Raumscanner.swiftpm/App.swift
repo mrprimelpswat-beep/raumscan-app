@@ -35,7 +35,7 @@ struct Start: View {
                 Button("Noch einmal versuchen") { zuLange = false; bruecke.lade(); warte() }.buttonStyle(.bordered).tint(.white).controlSize(.large)
             } else {
                 ProgressView().controlSize(.large).tint(.white)
-                Text("Raumscanner 1.2 startet").font(.title2.bold())
+                Text("Raumscanner 2.0 startet").font(.title2.bold())
                 Text("Schritt \(schritt) von 3: " + ["App", "LiDAR-Sensor", "Oberfläche"][schritt - 1])
             }
         }

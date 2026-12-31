@@ -28,15 +28,18 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard let d = m.body as? [String: Any], let art = d["art"] as? String else { return replyHandler(nil, "unbekannt") }
         switch art {
-        case "geraet": bereit = true; replyHandler(["lidar": lidar, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
+        case "geraet": bereit = true; replyHandler(["lidar": lidar, "netz": lidar && Messung.netzGeht, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
         case "jsfehler": notiere("Skript: \(d["text"] as? String ?? "?")"); replyHandler(true, nil)
-        case "start": kamera = true; messung.start(neu: d["neu"] as? Bool ?? false); replyHandler(true, nil)
+        case "start": kamera = true; messung.start(neu: d["neu"] as? Bool ?? false, netzNeu: d["netzNeu"] as? Bool ?? false); replyHandler(true, nil)
         case "takt": messung.takt = d["an"] as? Bool ?? false; replyHandler(true, nil)
         case "halt": messung.halt(); replyHandler(true, nil)
         case "waende": messung.zeichne(d); replyHandler(true, nil)
         case "code": messung.suchtCode = d["an"] as? Bool ?? false; replyHandler(true, nil)
         case "foto": messung.fotografiere { replyHandler($0, nil) }
         case "fotoWeg": (d["ids"] as? [String] ?? []).forEach { try? FileManager.default.removeItem(at: Ablage.foto($0)) }; replyHandler(true, nil)
+        case "netz": messung.netz(nach: Ablage.netz(d["id"] as? String ?? "x")) { replyHandler($0, nil) }
+        case "lege": let b = Data(base64Encoded: d["b"] as? String ?? ""), u = Ablage.netz(d["id"] as? String ?? "x"); replyHandler(b.map { (try? $0.write(to: u, options: .atomic)) != nil } ?? false, nil)
+        case "netzWeg": (d["ids"] as? [String] ?? []).forEach { try? FileManager.default.removeItem(at: Ablage.netz($0)) }; replyHandler(true, nil)
         case "merke": replyHandler(Ablage.merke(d["text"] as? String ?? ""), nil)
         case "hole": replyHandler(Ablage.hole(), nil)
         case "fuehlen": UINotificationFeedbackGenerator().notificationOccurred(d["gut"] as? Bool == true ? .success : .warning); replyHandler(true, nil)
@@ -63,8 +66,8 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
 
     func pruefeSensor() { lidar = Messung.geht }
     func lade() {
-        protokoll = ["Raumscanner 1.2, \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(lidar ? "ja" : "nein")"]
-        web?.load(URLRequest(url: URL(string: "raum://app/index.html")!))
+        protokoll = ["Raumscanner 2.0, \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(lidar ? "ja" : "nein")"]
+        web?.load(URLRequest(url: URL(string: "raum://app/index.html" + (ProcessInfo.processInfo.arguments.contains("-beispiel") ? "?beispiel" : ""))!))
     }
     private func notiere(_ t: String) { if protokoll.count < 40 { protokoll.append(t) } }
     func webView(_ v: WKWebView, didFail n: WKNavigation!, withError e: Error) { notiere("Laden: \(e.localizedDescription)") }
@@ -86,11 +89,11 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
 
     func webView(_ v: WKWebView, start t: WKURLSchemeTask) {
         guard let u = t.request.url else { return }
-        let pfad = u.path, name = pfad == "/" ? "index.html" : String(pfad.dropFirst()), foto = pfad.hasPrefix("/foto/")
-        guard !pfad.contains(".."), let b = foto ? try? Data(contentsOf: Ablage.foto(String(pfad.dropFirst(6).prefix { $0 != "." }))) : Kern.datei(name) else { notiere("fehlt: \(name)"); t.didReceive(HTTPURLResponse(url: u, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!); t.didFinish(); return }
+        let pfad = u.path, name = pfad == "/" ? "index.html" : String(pfad.dropFirst()), foto = pfad.hasPrefix("/foto/"), netz = pfad.hasPrefix("/netz/")
+        guard !pfad.contains(".."), let b = foto ? try? Data(contentsOf: Ablage.foto(String(pfad.dropFirst(6).prefix { $0 != "." }))) : netz ? try? Data(contentsOf: Ablage.netz(String(pfad.dropFirst(6)))) : Kern.datei(name) else { notiere("fehlt: \(name)"); t.didReceive(HTTPURLResponse(url: u, statusCode: 404, httpVersion: "HTTP/1.1", headerFields: nil)!); t.didFinish(); return }
         let art = ["html": "text/html", "js": "text/javascript", "css": "text/css", "svg": "image/svg+xml", "jpg": "image/jpeg"][foto ? "jpg" : (name as NSString).pathExtension] ?? "application/octet-stream"
         t.didReceive(HTTPURLResponse(url: u, statusCode: 200, httpVersion: "HTTP/1.1", headerFields: ["Content-Type": art + (art.hasPrefix("text") ? "; charset=utf-8" : ""), "Content-Length": "\(b.count)", "Cache-Control": "no-store"])!)
-        t.didReceive(b); t.didFinish(); if !foto { notiere("\(name): \(b.count) Bytes") }
+        t.didReceive(b); t.didFinish(); if !foto, !netz { notiere("\(name): \(b.count) Bytes") }
     }
     func webView(_ v: WKWebView, stop t: WKURLSchemeTask) {}
 }

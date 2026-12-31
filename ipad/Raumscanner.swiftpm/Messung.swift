@@ -3,29 +3,33 @@ import CoreImage
 import SwiftUI
 
 /// Kamera und LiDAR. Rechnet nichts aus, sondern reicht Tiefenbilder mit genauer Lage an den Messkern weiter.
-final class Messung: NSObject, ARSessionDelegate {
+final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
     static let geht = ARWorldTrackingConfiguration.supportsFrameSemantics(.sceneDepth)
+    /// Das 3D-Netz zeigt beim Scannen, was erfasst ist, und trägt später die Möbel.
+    static let netzGeht = ARWorldTrackingConfiguration.supportsSceneReconstruction(.meshWithClassification)
     /// Entsteht erst beim ersten Scan. So hängt der Start der App nicht an der Kamera.
     private(set) lazy var bild: ARSCNView = {
         let v = ARSCNView(frame: .zero)
-        v.session.delegate = self; v.scene.rootNode.addChildNode(waende); v.rendersContinuously = true
+        v.session.delegate = self; v.delegate = self; v.scene.rootNode.addChildNode(waende); v.scene.rootNode.addChildNode(streifen); v.rendersContinuously = true
         return v
     }()
     var melde: ([String: Any]) -> Void = { _ in }
-    var takt = false, suchtCode = false
+    var takt = false { didSet { streifen.isHidden = !(takt && Self.netzGeht); linien.transparency = takt ? 0.3 : 0 } }
+    var suchtCode = false
     private var zuletzt = 0.0, codeZuletzt = 0.0, laeuft = false, foto: ((CVPixelBuffer, ARCamera) -> Void)?
     private let arbeit = DispatchQueue(label: "messung", qos: .userInitiated), waende = SCNNode()
     private var beschaeftigt = false
     private lazy var codes = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
 
-    func start(neu: Bool) {
+    func start(neu: Bool, netzNeu: Bool) {
         guard ARWorldTrackingConfiguration.isSupported else { return }
         let c = ARWorldTrackingConfiguration()
         c.worldAlignment = .gravity
         c.planeDetection = [.horizontal]
         if Self.geht { c.frameSemantics = [.sceneDepth] }
+        if Self.netzGeht { c.sceneReconstruction = .meshWithClassification }
         if let f = ARWorldTrackingConfiguration.supportedVideoFormats.filter({ $0.framesPerSecond >= 30 && $0.imageResolution.width <= 1920 }).max(by: { $0.imageResolution.width * $0.imageResolution.height < $1.imageResolution.width * $1.imageResolution.height }) { c.videoFormat = f }
-        bild.session.run(c, options: neu ? [.resetTracking, .removeExistingAnchors] : [])
+        bild.session.run(c, options: neu ? [.resetTracking, .removeExistingAnchors] : netzNeu ? [.resetSceneReconstruction] : [])
         laeuft = true
         UIApplication.shared.isIdleTimerDisabled = true
     }
@@ -39,6 +43,7 @@ final class Messung: NSObject, ARSessionDelegate {
     // MARK: Bilder aus der Kamera
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        if takt { streifen.simdPosition = simd_make_float3(frame.camera.transform.columns.3) }
         if let f = foto { foto = nil; f(frame.capturedImage, frame.camera) }
         if suchtCode, frame.timestamp - codeZuletzt > 0.4, !beschaeftigt {
             codeZuletzt = frame.timestamp; beschaeftigt = true
@@ -55,10 +60,11 @@ final class Messung: NSObject, ARSessionDelegate {
         m["K"] = [k[0][0], k[1][1], k[2][0], k[2][1]].map(Double.init); m["B"] = [r.width, r.height]
         guard case .normal = frame.camera.trackingState, let t = frame.sceneDepth, let g = t.confidenceMap else { melde(m); return }
         beschaeftigt = true
-        let tiefe = t.depthMap
+        let tiefe = t.depthMap, farbe = frame.capturedImage
         arbeit.async { [self] in
             let (d, w, h) = Self.klein(tiefe, g)
             m["w"] = w; m["h"] = h; m["T"] = d.base64EncodedString()
+            if let f = Self.farben(farbe, w, h) { m["F"] = f.base64EncodedString() }
             DispatchQueue.main.async { self.beschaeftigt = false; if self.takt { self.melde(m) } }
         }
     }
@@ -82,6 +88,79 @@ final class Messung: NSObject, ARSessionDelegate {
             }
         }
         return (a.withUnsafeBufferPointer { Data(buffer: $0) }, w / 2, h / 2)
+    }
+
+    /// Je Tiefenpunkt eine Farbe (RGB) aus dem Kamerabild.
+    static func farben(_ b: CVPixelBuffer, _ w: Int, _ h: Int) -> Data? {
+        guard w > 0, CVPixelBufferGetPlaneCount(b) == 2 else { return nil }
+        CVPixelBufferLockBaseAddress(b, .readOnly); defer { CVPixelBufferUnlockBaseAddress(b, .readOnly) }
+        guard let y = CVPixelBufferGetBaseAddressOfPlane(b, 0)?.assumingMemoryBound(to: UInt8.self), let c = CVPixelBufferGetBaseAddressOfPlane(b, 1)?.assumingMemoryBound(to: UInt8.self) else { return nil }
+        let zy = CVPixelBufferGetBytesPerRowOfPlane(b, 0), zc = CVPixelBufferGetBytesPerRowOfPlane(b, 1), W = CVPixelBufferGetWidth(b), H = CVPixelBufferGetHeight(b)
+        var a = [UInt8](repeating: 0, count: w * h * 3)
+        for j in 0..<h {
+            let v = (2 * j + 1) * H / (2 * h)
+            for i in 0..<w {
+                let u = (2 * i + 1) * W / (2 * w), l = Float(y[v * zy + u]), k = (v / 2) * zc + (u / 2) * 2, cb = Float(c[k]) - 128, cr = Float(c[k + 1]) - 128, q = 3 * (j * w + i)
+                a[q] = UInt8(max(0, min(255, l + 1.402 * cr))); a[q + 1] = UInt8(max(0, min(255, l - 0.344 * cb - 0.714 * cr))); a[q + 2] = UInt8(max(0, min(255, l + 1.772 * cb)))
+            }
+        }
+        return Data(a)
+    }
+
+    // MARK: 3D-Netz: Erfasstes deckt die gelben Streifen ab
+
+    private lazy var streifen: SCNNode = {
+        let bild = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { k in
+            UIColor(red: 1, green: 0.79, blue: 0.37, alpha: 1).setFill()
+            for x in [-64, 0, 64] { let p = UIBezierPath(); p.move(to: CGPoint(x: x, y: 64)); p.addLine(to: CGPoint(x: x + 64, y: 0)); p.addLine(to: CGPoint(x: x + 96, y: 0)); p.addLine(to: CGPoint(x: x + 32, y: 64)); p.close(); p.fill() }
+        }
+        let g = SCNBox(width: 24, height: 24, length: 24, chamferRadius: 0), m = SCNMaterial()
+        m.diffuse.contents = bild; m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat; m.diffuse.contentsTransform = SCNMatrix4MakeScale(14, 14, 1)
+        m.lightingModel = .constant; m.cullMode = .front; m.transparency = 0.42; m.writesToDepthBuffer = false
+        g.materials = [m]; let n = SCNNode(geometry: g); n.renderingOrder = 10; n.isHidden = true
+        return n
+    }()
+    private let maske: SCNMaterial = { let m = SCNMaterial(); m.colorBufferWriteMask = []; m.lightingModel = .constant; m.isDoubleSided = true; return m }()
+    private let linien: SCNMaterial = { let m = SCNMaterial(); m.diffuse.contents = UIColor(red: 0.37, green: 0.83, blue: 0.69, alpha: 1); m.transparency = 0; m.fillMode = .lines; m.lightingModel = .constant; m.isDoubleSided = true; m.writesToDepthBuffer = false; return m }()
+
+    func renderer(_ r: SCNSceneRenderer, didAdd n: SCNNode, for a: ARAnchor) { netzTeil(n, a) }
+    func renderer(_ r: SCNSceneRenderer, didUpdate n: SCNNode, for a: ARAnchor) { netzTeil(n, a) }
+    private func netzTeil(_ n: SCNNode, _ a: ARAnchor) {
+        guard let a = a as? ARMeshAnchor else { return }
+        let v = a.geometry.vertices, f = a.geometry.faces
+        func form(_ m: SCNMaterial) -> SCNGeometry {
+            let g = SCNGeometry(sources: [SCNGeometrySource(buffer: v.buffer, vertexFormat: v.format, semantic: .vertex, vertexCount: v.count, dataOffset: v.offset, dataStride: v.stride)],
+                                elements: [SCNGeometryElement(buffer: f.buffer, primitiveType: .triangles, primitiveCount: f.count, bytesPerIndex: f.bytesPerIndex)])
+            g.materials = [m]; return g
+        }
+        if n.childNodes.count < 2 { let x = SCNNode(), y = SCNNode(); x.renderingOrder = -10; y.renderingOrder = 5; n.addChildNode(x); n.addChildNode(y) }
+        n.childNodes[0].geometry = form(maske); n.childNodes[1].geometry = form(linien)
+    }
+
+    /// Alle Netzteile in einer Datei: "RN1", Zahl der Ecken und Dreiecke, Ecken in Weltmaß, Dreiecke, Klasse je Dreieck.
+    func netz(nach u: URL, _ fertig: @escaping (Int) -> Void) {
+        let teile = laeuft ? (bild.session.currentFrame?.anchors.compactMap { $0 as? ARMeshAnchor } ?? []) : []
+        guard !teile.isEmpty else { return fertig(0) }
+        arbeit.async {
+            var ecken = [Float](), dreiecke = [UInt32](), klassen = [UInt8]()
+            for a in teile {
+                let v = a.geometry.vertices, f = a.geometry.faces, k = a.geometry.classification, ab = UInt32(ecken.count / 3), M = a.transform
+                for i in 0..<v.count {
+                    let q = v.buffer.contents().advanced(by: v.offset + v.stride * i).assumingMemoryBound(to: Float.self), p = M * simd_float4(q[0], q[1], q[2], 1)
+                    ecken.append(p.x); ecken.append(p.y); ecken.append(p.z)
+                }
+                for i in 0..<(f.count * f.indexCountPerPrimitive) {
+                    let q = f.buffer.contents().advanced(by: i * f.bytesPerIndex)
+                    dreiecke.append(ab + (f.bytesPerIndex == 4 ? q.assumingMemoryBound(to: UInt32.self).pointee : UInt32(q.assumingMemoryBound(to: UInt16.self).pointee)))
+                }
+                for i in 0..<f.count { klassen.append(k.map { $0.buffer.contents().advanced(by: $0.offset + $0.stride * i).assumingMemoryBound(to: UInt8.self).pointee } ?? 0) }
+            }
+            var d = Data()
+            [UInt32(0x00314e52), UInt32(ecken.count / 3), UInt32(dreiecke.count / 3)].withUnsafeBytes { d.append(contentsOf: $0) }
+            ecken.withUnsafeBytes { d.append(contentsOf: $0) }; dreiecke.withUnsafeBytes { d.append(contentsOf: $0) }; d.append(contentsOf: klassen)
+            let ok = (try? d.write(to: u, options: .atomic)) != nil, n = ok ? dreiecke.count / 3 : 0
+            DispatchQueue.main.async { fertig(n) }
+        }
     }
 
     private func lage(_ s: ARCamera.TrackingState) -> String {

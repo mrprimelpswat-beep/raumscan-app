@@ -6,12 +6,13 @@ import ImageIO
 enum Ablage {
     static let ordner: URL = {
         let u = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent("Raumscanner", isDirectory: true)
-        for n in ["fotos", "post"] { try? FileManager.default.createDirectory(at: u.appendingPathComponent(n), withIntermediateDirectories: true) }
+        for n in ["fotos", "post", "netze"] { try? FileManager.default.createDirectory(at: u.appendingPathComponent(n), withIntermediateDirectories: true) }
         return u
     }()
     private static func sauber(_ s: String) -> String { String(s.filter { $0.isLetter || $0.isNumber || $0 == "-" }.prefix(60)) }
     static func foto(_ id: String) -> URL { ordner.appendingPathComponent("fotos/\(sauber(id)).jpg") }
     static func post(_ id: String) -> URL { ordner.appendingPathComponent("post/\(sauber(id)).bin") }
+    static func netz(_ id: String) -> URL { ordner.appendingPathComponent("netze/\(sauber(id)).rn") }
     static func postWeg(_ id: String) { try? FileManager.default.removeItem(at: post(id)) }
 
     static let datei = ordner.appendingPathComponent("aufmass.json"), vorher = ordner.appendingPathComponent("aufmass-vorher.json")
