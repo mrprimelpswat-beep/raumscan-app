@@ -15,7 +15,7 @@ export const flaeche = (a) => a.toFixed(2).replace(".", ",") + " m²";
 /** Rohdaten prüfen und in eine einheitliche Form bringen. Gibt null zurück, wenn nichts Zeichenbares da ist. */
 export function lesen(roh) {
   const z = (v, sonst) => (Number.isFinite(+v) && v !== null && v !== "" ? +v : sonst);
-  const f_ = (v) => (/^([0-9A-F]{6})?(\/([0-9A-F]{6})?)?$/i.test(v ?? "") && v ? [v] : []); // gescannte Farbe
+  const F_ = "([0-9A-F]{6}(:[a-z]+(-\\d+(x\\d+)?)?[sq]?)?(#[0-9a-f]{8})?)?", f_ = (v) => (new RegExp(`^${F_}(/${F_})?(~-?[\\d.]+(,-?[\\d.]+){3},${F_})*$`, "i").test(v ?? "") && v ? [v] : []); // gescannte Farbe mit Material, nach ~ einzelne Wände
   if (!roh || typeof roh !== "object") return null;
   const p = { titel: String(roh.titel ?? "Grundriss"), h: z(roh.h, 2.75), aussen: null, innen: [], tueren: [], fenster: [], raeume: [], frage: [] };
   const punkte = (roh.aussen?.p ?? []).filter((q) => q?.length > 1).map((q) => [z(q[0], 0), z(q[1], 0)]);

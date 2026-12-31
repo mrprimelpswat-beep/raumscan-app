@@ -75,7 +75,7 @@ final class Raumplan: NSObject, RoomCaptureSessionDelegate {
         case .stove, .oven: return "Herd"
         case .dishwasher: return "Spülmaschine"
         case .washerDryer: return "Waschmaschine"
-        case .sink: return "Waschbecken"
+        case .sink: return "Waschtisch"
         case .toilet: return "WC"
         case .bathtub: return "Badewanne"
         case .television: return "Fernseher"

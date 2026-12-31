@@ -59,3 +59,4 @@ svg.plan { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-se
 .kamera button.rot { background: #c4116f; color: #fff; } .links button[hidden] { display: none; }
 .farben { display: grid; gap: 4px; } .farben label { display: flex; align-items: center; gap: 14px; min-height: 48px; } .farben input[type="color"] { width: 48px; height: 36px; padding: 2px; border: 1px solid var(--linie, #8886); border-radius: 10px; background: none; }
 .fotozeile { grid-column: 1 / -1; display: flex; flex-wrap: wrap; gap: 10px 16px; align-items: center; justify-content: space-between; } .fotozeile button { flex: 1 1 220px; } .tipps { margin: 0; padding-left: 1.3em; display: grid; gap: 10px; line-height: 1.45; }
+.muster{display:flex;flex-wrap:wrap;gap:12px}.muster figure{margin:0;width:88px}.muster img{width:88px;height:88px;border-radius:10px;object-fit:cover;display:block}.muster figcaption{font-size:13px;margin-top:4px;color:var(--leise)}
