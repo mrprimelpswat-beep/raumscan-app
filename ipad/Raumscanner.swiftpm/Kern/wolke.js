@@ -46,10 +46,13 @@ export async function lies3d(name, b) {
 /** Dreiecke gleichmäßig mit Punkten belegen, jede Fläche zählt nach ihrer Größe. */
 function belege({ p, f }, r = .025) { const Q = [], N = []; let z = 7; const zu = () => (z = (z * 16807) % 2147483647) / 2147483647; for (let i = 0; i < f.length; i += 3) { const [a, b, c] = [f[i] * 3, f[i + 1] * 3, f[i + 2] * 3], u = [0, 1, 2].map((k) => p[b + k] - p[a + k]), v = [0, 1, 2].map((k) => p[c + k] - p[a + k]), n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n); if (!(l > 0)) continue; const m = l / 2 / (r * r); for (let k = Math.floor(m + zu()); k > 0; k--) { let s = zu(), t = zu(); if (s + t > 1) { s = 1 - s; t = 1 - t; } for (let q = 0; q < 3; q++) { Q.push(p[a + q] + u[q] * s + v[q] * t); N.push(n[q] / l); } } } return { p: Float32Array.from(Q), n: Float32Array.from(N) }; }
 /** Wolke in Räume teilen. Ergebnis: je Raum ein Durchgang, den vermiss() wie einen eigenen Scan auswertet. */
-export function raeumeAus(roh) {
+export function raeumeAus(roh) { // Ist unklar, welche Achse senkrecht steht, entscheidet, wo ein geschlossener Raum herauskommt
+  let erste = null; for (const auf of achsen(roh)) try { const D = teileAuf(roh, auf); erste ??= { D }; if (D.some((d) => d.umriss(d.boden))) return D; } catch (e) { erste ??= { e }; } if (erste.D) return erste.D; throw erste.e;
+}
+/** Boden und Decke liegen auf wenigen Höhen, die Wände verteilen sich. Im Zweifel zuerst y, so liefert es das iPad. */
+function achsen({ p }) { const Z = p.length / 3, [, y, z] = [0, 1, 2].map((k) => { const H = new Map(); let g = 0; for (let i = 0; i < Z; i += 7) { const h = Math.round(p[i * 3 + k] * 40); H.set(h, (H.get(h) ?? 0) + 1); g++; } return [...H.values()].sort((a, b) => b - a).slice(0, 4).reduce((a, b) => a + b, 0) / g; }); return y >= z * .8 ? [1, 2] : [2, 1]; }
+function teileAuf(roh, auf) {
   let { p, n } = roh.f ? belege(roh) : { p: roh.p, n: null }; const A = p.length / 3; if (!n && A > 3e6) { const s = Math.ceil(A / 3e6); p = p.filter((_, i) => ((i / 3) | 0) % s === 0); }
-  // Senkrechte finden: Boden und Decke liegen auf wenigen Höhen, die Wände verteilen sich
-  const Z = p.length / 3, sp = [0, 1, 2].map((k) => { const H = new Map(); let g = 0; for (let i = 0; i < Z; i += 7) { const h = Math.round(p[i * 3 + k] * 40); H.set(h, (H.get(h) ?? 0) + 1); g++; } return [...H.values()].sort((a, b) => b - a).slice(0, 4).reduce((a, b) => a + b, 0) / g; }), auf = sp[1] >= sp[2] * .8 ? 1 : 2; // im Zweifel y, so liefert es das iPad
   const T = auf === 1 ? p : p.map((_, i) => { const j = i - (i % 3); return i % 3 === 0 ? p[j] : i % 3 === 1 ? p[j + 2] : -p[j + 1]; }), TN = !n ? null : auf === 1 ? n : n.map((_, i) => { const j = i - (i % 3); return i % 3 === 0 ? n[j] : i % 3 === 1 ? n[j + 2] : -n[j + 1]; });
   // Auf ein 4-cm-Raster ausdünnen, Flächenrichtung aus der Nachbarschaft
   const R = .04, G = new Map(), key = (a, b, c) => (a + 2000) * 16e6 + (b + 2000) * 4e3 + (c + 2000); for (let i = 0; i < T.length; i += 3) { const k = key(Math.floor(T[i] / R), Math.floor(T[i + 1] / R), Math.floor(T[i + 2] / R)); let z = G.get(k); if (!z) G.set(k, (z = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0])); z[0]++; z[1] += T[i]; z[2] += T[i + 1]; z[3] += T[i + 2]; if (TN) { z[4] += TN[i]; z[5] += TN[i + 1]; z[6] += TN[i + 2]; } }
