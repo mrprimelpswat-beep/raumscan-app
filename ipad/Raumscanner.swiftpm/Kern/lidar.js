@@ -47,9 +47,10 @@ export class Durchgang {
     return E.map((e, i) => {
       const sp = []; for (const [k, L] of S[i]) { if (L.length < 12) continue; const H = new Float32Array(2 * B + 1); for (const d of L) H[Math.round(d / .005) + B]++; const G = H.map((_, j) => { let s = 0; for (let q = -4; q <= 4; q++) s += (H[j + q] ?? 0) * Math.exp((-q * q) / 5); return s; }), m = Math.max(...G); let j = 0; while (j < G.length && !(G[j] > .35 * m && G[j] >= (G[j - 1] ?? 0) && G[j] >= (G[j + 1] ?? 0))) j++; let v = (j - B) * .005; for (let q = 0; q < 2; q++) { const N = L.filter((d) => Math.abs(d - v) < .018); if (N.length) v = N.reduce((a, b) => a + b) / N.length; } sp.push([(k + .5) * SPALTE, v, Math.min(60, L.length)]); }
       if (sp.length < Math.max(2, Math.min(3, e.l / .3))) return { a: 0, b: 0, spalten: sp.length, streu: null, belegt: 0 };
+      const ve = versatz(sp, e.l), voll = sp.length; if (ve) { const L = sp.filter((s) => (s[0] < ve.u) === (ve.u > e.l / 2)); sp.length = 0; sp.push(...L); }
       const von = Math.min(...sp.map((s) => s[0])), bis = Math.max(...sp.map((s) => s[0])), schraeg = bis - von > .9; let a = median(sp.map((s) => s[1])), b = 0;
       for (let q = 0; q < 12; q++) { let s0 = 0, s1 = 0, s2 = 0, t0 = 0, t1 = 0; for (const [u, v, g] of sp) { const r = Math.abs(v - a - b * u), w = g * (r < .006 ? 1 : .006 / r) * (r > .04 ? 0 : 1); s0 += w; s1 += w * u; s2 += w * u * u; t0 += w * v; t1 += w * v * u; } if (!s0) break; const D = s0 * s2 - s1 * s1; if (schraeg && D > 1e-9) { b = Math.max(-.05, Math.min(.05, (s0 * t1 - s1 * t0) / D)); a = (t0 - b * s1) / s0; } else { b = 0; a = t0 / s0; } }
-      const R = sp.map(([u, v]) => Math.abs(v - a - b * u)); return { a, b, spalten: sp.length, streu: median(R) * 1.48, belegt: R.filter((r) => r < .02).length * SPALTE / e.l };
+      const R = sp.map(([u, v]) => Math.abs(v - a - b * u)); return { a, b, spalten: sp.length, streu: median(R) * 1.48, belegt: (R.filter((r) => r < .02).length + voll - sp.length) * SPALTE / e.l, versatz: ve };
     });
   }
   oeffnungen(p, boden, h) { // Wo gehen Messstrahlen durch die Wandebene hindurch, wo enden sie an ihr, wo war nie einer?
@@ -82,6 +83,15 @@ export class Durchgang {
     m.waende.forEach((w, i) => { const l = kante(m.p, i).l; if (w.streu === null || (l > .5 && w.belegt < .3)) L.push(`Wand ${i + 1} ist kaum gemessen.`); else if (w.deckung < .7) L.push(`Von Wand ${i + 1} fehlen ${Math.round((1 - w.deckung) * 100)} %.`); else if (w.streu > .02) L.push(`Wand ${i + 1} ist unruhig gemessen.`); }); return L;
   }
 }
+/** Zwei Stufen statt einer Geraden? Beide Seiten müssen mindestens 30 cm lang und in sich ruhig sein. */
+function versatz(sp, l) {
+  const S = [...sp].sort((a, b) => a[0] - b[0]), rest = (L, m) => median(L.map((s) => Math.abs(s[1] - m))); let best = null; if (S.length < 8) return null;
+  for (let k = 3; k <= S.length - 3; k++) { const A = S.slice(0, k), B = S.slice(k), a = median(A.map((s) => s[1])), b = median(B.map((s) => s[1])), f = A.reduce((x, s) => x + Math.min(.03, Math.abs(s[1] - a)), 0) + B.reduce((x, s) => x + Math.min(.03, Math.abs(s[1] - b)), 0); if (!best || f < best.f) best = { f, u: (S[k - 1][0] + S[k][0]) / 2, d: b - a, ra: rest(A, a), rb: rest(B, b), a, b }; }
+  let gerade = Infinity; for (let i = 0; i < S.length; i += 2) for (let j = i + 4; j < S.length; j += 2) { const m = (S[j][1] - S[i][1]) / (S[j][0] - S[i][0]); if (Math.abs(m) > .03) continue; const f = S.reduce((x, s) => x + Math.min(.03, Math.abs(s[1] - S[i][1] - m * (s[0] - S[i][0]))), 0); if (f < gerade) gerade = f; } // auch eine schräge Wand ist eine Gerade
+  return Math.abs(best.d) > .025 && best.ra < .012 && best.rb < .012 && best.f < .6 * gerade && best.u > .3 && best.u < l - .3 ? { u: best.u, d: best.d } : null;
+}
+/** Absatz in der Wand als zwei Ecken eintragen. */
+export function mitVersatz(p, i, { u, d }) { const e = kante(p, i), lang = u > e.l / 2, n = p.length, q = p.map((x) => [...x]), a = [e.a[0] + e.r[0] * u, e.a[1] + e.r[1] * u], b = [a[0] + e.n[0] * d * (lang ? 1 : -1), a[1] + e.n[1] * d * (lang ? 1 : -1)]; if (lang) { q[(i + 1) % n] = [e.b[0] + e.n[0] * d, e.b[1] + e.n[1] * d]; q.splice(i + 1, 0, a, b); } else { q[i] = [e.a[0] - e.n[0] * d, e.a[1] - e.n[1] * d]; q.splice(i + 1, 0, b, a); } return q; }
 /** Neue Ecken aus den nachgemessenen Geraden. Liegen zwei Wände fast in einer Flucht, bleibt die Ecke auf ihrer Stelle. */
 function schnitt(p, w) {
   const G = p.map((_, i) => { const e = kante(p, i), { a, b } = w[i]; return { q: [e.a[0] + e.n[0] * a, e.a[1] + e.n[1] * a], r: [e.r[0] + e.n[0] * b, e.r[1] + e.n[1] * b], n: e.n }; });
@@ -98,10 +108,11 @@ export function vergleiche(A, B) {
   const d = deckungsgleich(A.p, B.p); if (!d) return { gut: false, form: false, zeilen: [], gruende: [A.p.length === B.p.length ? "Die Form des Raums weicht ab." : `Einmal ${A.p.length} Ecken, einmal ${B.p.length} Ecken.`] };
   const n = A.p.length, zeilen = [], gruende = [], dazu = (name, a, b, tol, extra) => { const ab = Math.abs(a - b), gut = ab <= tol; zeilen.push({ name, a, b, ab, tol, gut, ...extra }); if (!gut) gruende.push(`${name}: ${Math.round(ab * 100 * 10) / 10} cm Unterschied.`.replace(".", ",")); };
   for (let i = 0; i < n; i++) { const a = kante(A.p, i).l, b = kante(B.p, (i + d.v) % n).l; dazu(`Wand ${i + 1}`, a, b, TOLERANZ.laenge(a), { wand: i }); }
+  const stufen = []; for (let i = 0; i < n; i++) { const a = A.waende[i].versatz, b = B.waende[(i + d.v) % n].versatz; if (!a && !b) continue; if (a && b && Math.abs(a.d - b.d) < .015 && Math.abs(a.u - b.u) < .25) stufen.push({ wand: i, u: (a.u + b.u) / 2, d: (a.d + b.d) / 2 }); else gruende.push(`Wand ${i + 1} springt nur in einem Durchgang um ${Math.round(Math.abs((a ?? b).d) * 1000) / 10} cm.`.replace(/(\d)\.(\d)/, "$1,$2")); }
   if (A.h && B.h) dazu("Raumhöhe", A.h, B.h, TOLERANZ.hoehe, { hoehe: true }); const frei = new Set(B.oeff.map((_, k) => k)), paare = [];
   A.oeff.forEach((x, k) => { const wb = (x.wand + d.v) % n; let j = -1; for (const q of frei) { const y = B.oeff[q]; if (y.wand === wb && Math.min(x.bis, y.bis) - Math.max(x.von, y.von) > .5 * Math.min(x.breite, y.breite) && (j < 0 || Math.abs(y.von - x.von) < Math.abs(B.oeff[j].von - x.von))) j = q; } const name = `${x.art === "tuer" ? "Tür" : "Fenster"} in Wand ${x.wand + 1}`; if (j < 0) { gruende.push(`${name} wurde nur einmal gesehen.`); zeilen.push({ name, a: x.breite, b: null, gut: false, wand: x.wand }); return; } frei.delete(j); const y = B.oeff[j]; paare.push([k, j]); if (x.art !== y.art) gruende.push(`${name} war einmal Tür, einmal Fenster.`); dazu(name, x.breite, y.breite, TOLERANZ.oeffnung, { wand: x.wand }); dazu(`${name}, Lage`, x.von, y.von, TOLERANZ.oeffnung, { wand: x.wand, leise: true }); dazu(`${name}, Oberkante`, x.oben, y.oben, TOLERANZ.oeffnung, { wand: x.wand, leise: true }); if (x.art === "fenster" && y.art === "fenster") dazu(`${name}, Brüstung`, x.unten, y.unten, TOLERANZ.oeffnung, { wand: x.wand, leise: true }); });
   for (const q of frei) { const y = B.oeff[q], w = (y.wand - d.v + n) % n; gruende.push(`${y.art === "tuer" ? "Tür" : "Fenster"} in Wand ${w + 1} wurde nur einmal gesehen.`); zeilen.push({ name: `${y.art === "tuer" ? "Tür" : "Fenster"} in Wand ${w + 1}`, a: null, b: y.breite, gut: false, wand: w }); }
-  return { gut: !gruende.length, form: true, zeilen, gruende, v: d.v, p: d.p, paare, drift: Math.hypot(...d.schub) };
+  return { gut: !gruende.length, form: true, zeilen, gruende, stufen, v: d.v, p: d.p, paare, drift: Math.hypot(...d.schub) };
 }
 /** Aus allen Durchgängen das Ergebnis: Das beste übereinstimmende Paar zählt, ein einzelner Ausreißer wird verworfen. */
 export function ergebnis(M) {
@@ -111,7 +122,12 @@ export function ergebnis(M) {
   const oeff = v.paare.map(([a, b]) => { const x = A.oeff[a], y = B.oeff[b]; return { art: x.art, wand: x.wand, von: m(x.von, y.von), bis: m(x.bis, y.bis), breite: m(x.breite, y.breite), unten: m(x.unten, y.unten), oben: m(x.oben, y.oben), rand: x.rand || y.rand, echo: m(x.echo, y.echo), scharf: x.scharf && y.scharf }; });
   const luecken = A.waende.flatMap((w, k) => w.luecken.filter((a) => B.waende[(k + v.v) % n].luecken.some((b) => Math.min(a.bis, b.bis) - Math.max(a.von, b.von) > .15 && Math.min(a.oben, b.oben) - Math.max(a.unten, b.unten) > .15)).map((x) => ({ ...x, wand: k })));
   const fragen = [...luecken.map((x) => ({ ...x, art: "luecke" })), ...oeff.flatMap((x, k) => (x.echo < .25 || x.rand || !x.scharf ? [{ art: "oeffnung", nr: k, wand: x.wand, von: x.von, bis: x.bis, unten: x.unten, oben: x.oben, grund: x.rand ? "ecke" : x.echo < .25 ? "echo" : "unscharf" }] : []))];
-  return { ...best, fragen, raum: { p, h: A.h && B.h ? m(A.h, B.h) : A.h ?? B.h, boden: m(A.boden, B.boden), oeff, luecken } };
+  return { ...best, fragen, raum: { p, stufen: v.stufen, h: A.h && B.h ? m(A.h, B.h) : A.h ?? B.h, boden: m(A.boden, B.boden), oeff, luecken } };
 }
 /** Ein gemessenes Kontrollmaß gegen den Scan. */
 export const kontrolle = (ist, scan) => { const ab = ist - scan, tol = Math.max(.02, scan * .006); return { ab, tol, gut: Math.abs(ab) <= tol }; };
+/** Raum im Format des Revit-Assistenten. m: Ergebnis aus vermiss() oder ergebnis().raum */
+export function alsRaum(m, name) {
+  const z = (v) => Math.round(v * 1e4) / 1e4; return { name, lidar: true, gelb: 0, h: z(m.h ?? 2.5), hs: m.h ? z(m.h) : null, p: m.p.map((q) => [z(q[0]), z(q[1]), 0]), mess: {}, moebel: [],
+    oeff: m.oeff.map((o) => { const e = kante(m.p, o.wand), pt = (t) => [z(e.a[0] + e.r[0] * t), z(e.a[1] + e.r[1] * t), 0]; return { art: o.art, k: o.wand, a: pt(o.von), b: pt(o.bis), br: Math.round(o.breite * 200) / 200, hoch: Math.round((o.oben - o.unten) * 200) / 200, ...(o.art === "fenster" && { bruestung: Math.round(o.unten * 200) / 200 }) }; }) };
+}

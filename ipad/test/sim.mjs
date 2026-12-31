@@ -1,0 +1,12 @@
+// Künstliche Räume abtasten: Wände (Polygon), Öffnungen, Möbel als Quader. Tiefe mit weichem Rauschen und Maßstabsfehler wie bei ARCore.
+export const F=1/Math.tan(.55), P=[F/.48,0,0,0,0,F,0,0,0,0,-1,-1,0,0,-.02,0];
+export const lage=(o,ziel)=>{const N=a=>{const l=Math.hypot(...a);return a.map(x=>x/l)},X=(a,b)=>[a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0]],f=N(ziel.map((v,i)=>v-o[i])),r=N(X(f,[0,1,0])),u=X(r,f);return[...r,0,...u,0,-f[0],-f[1],-f[2],0,...o,1]};
+export function strahl(S,o,d){let t=1e9;const y0=S.y0;if(d[1]<0)t=Math.min(t,(y0-o[1])/d[1]);if(d[1]>0)t=Math.min(t,(y0+S.h-o[1])/d[1]);
+ const px=o[0],py=-o[2],dx=d[0],dy=-d[2];
+ for(const [A,B,loch] of S.waende){const ex=B[0]-A[0],ey=B[1]-A[1],x=dx*ey-dy*ex;if(Math.abs(x)<1e-9)continue;const wx=A[0]-px,wy=A[1]-py,s=(wx*ey-wy*ex)/x,u=(wx*dy-wy*dx)/x;if(s>1e-4&&s<t&&u>=0&&u<=1){const h=o[1]+d[1]*s-y0,l=u*Math.hypot(ex,ey);if(!(loch??[]).some(([a,b,un,ob])=>l>a&&l<b&&h>un&&h<ob))t=s}}
+ for(const [x0,y0_,x1,y1,h] of S.moebel){let a=0,b=t,ok=true;for(const[q,v,lo,hi]of[[px,dx,x0,x1],[py,dy,y0_,y1],[o[1]-y0,d[1],0,h]]){if(Math.abs(v)<1e-9){if(q<lo||q>hi)ok=false;continue}let m=(lo-q)/v,n=(hi-q)/v;if(m>n)[m,n]=[n,m];a=Math.max(a,m);b=Math.min(b,n)}if(ok&&a<b&&a>1e-4)t=Math.min(t,a)}
+ return t}
+export function zufall(seed){return()=>{seed=(seed*16807)%2147483647;return seed/2147483647}}
+export function tiefenbild(S,M,{rausch=.015,mass=1,r}){const G=Array.from({length:35},()=>(r()+r()+r()-1.5)*1.6*rausch);return(x,y)=>{const a=(2*x-1)/P[0],b=(1-2*y)/P[5],d=[M[0]*a+M[4]*b-M[8],M[1]*a+M[5]*b-M[9],M[2]*a+M[6]*b-M[10]];const t=strahl(S,[M[12],M[13],M[14]],d);const u=x*4,v=y*6,i=Math.min(3,u|0),j=Math.min(5,v|0),fu=u-i,fv=v-j,n=(G[j*5+i]*(1-fu)+G[j*5+i+1]*fu)*(1-fv)+(G[j*5+5+i]*(1-fu)+G[j*5+6+i]*fu)*fv;return t*mass*(1+n+(r()-.5)*.006)}}
+export const dreh=(S,w,dx,dy)=>{const f=q=>[q[0]*Math.cos(w)-q[1]*Math.sin(w)+dx,q[0]*Math.sin(w)+q[1]*Math.cos(w)+dy];return f};
+export function szene(P2,loecher,moebel,h=2.5){const W=P2.map((a,i)=>[a,P2[(i+1)%P2.length],loecher.filter(l=>l[0]===i).map(l=>l.slice(1))]);const X=P2.map(q=>q[0]),Y=P2.map(q=>q[1]);W.push([[Math.min(...X)-4,Math.min(...Y)-3],[Math.max(...X)+4,Math.min(...Y)-3]],[[Math.max(...X)+3.5,Math.min(...Y)-3],[Math.max(...X)+3.5,Math.max(...Y)+3]],[[Math.max(...X)+4,Math.max(...Y)+3],[Math.min(...X)-4,Math.max(...Y)+3]],[[Math.min(...X)-3.5,Math.max(...Y)+3],[Math.min(...X)-3.5,Math.min(...Y)-3]]);return{waende:W,moebel,h,y0:-1.45}}

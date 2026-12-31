@@ -6,8 +6,7 @@ permissions:
   contents: read
 jobs:
   bauen:
-    runs-on: ${{ matrix.mac }}
-    strategy: { fail-fast: false, matrix: { mac: [macos-15, macos-26, macos-latest] } }
+    runs-on: macos-15
     timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
@@ -18,7 +17,19 @@ jobs:
       - name: Im Simulator starten
         run: |
           cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/s CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|BUILD" | sort -u
-          I=$(xcrun simctl list devices available | grep "iPad Pro 11" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl boot $I; xcrun simctl bootstatus $I
-          A=$(find /tmp/s/Build/Products -name "*.app" | head -1); xcrun simctl install $I "$A"; xcrun simctl launch $I "$(defaults read "$A/Info.plist" CFBundleIdentifier)"; sleep 8; xcrun simctl io $I screenshot /tmp/bild.png; find "$A" | head -30
+          I=$(xcrun simctl list devices available | grep "iPad Pro 11" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl boot $I; xcrun simctl bootstatus $I > /dev/null
+          A=$(find /tmp/s/Build/Products -name "*.app" | head -1); xcrun simctl install $I "$A"; xcrun simctl launch $I "$(defaults read "$A/Info.plist" CFBundleIdentifier)"; sleep 15; mkdir -p /tmp/bilder; xcrun simctl io $I screenshot /tmp/bilder/hell.png; xcrun simctl ui $I appearance dark; sleep 3; xcrun simctl io $I screenshot /tmp/bilder/dunkel.png
+          xcrun simctl spawn $I log show --last 1m --predicate 'process == "Raumscanner" AND messageType == error' --style compact | tail -15
       - uses: actions/upload-artifact@v4
-        with: { name: "bilder-${{ matrix.mac }}", path: /tmp/bild.png }
+        if: always()
+        with: { name: bilder, path: /tmp/bilder }
+  versand:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v4
+      - name: Versand gegen den echten Empfänger
+        run: |
+          cd ipad/test && python3 -m venv /tmp/v && /tmp/v/bin/pip -q install cryptography
+          swiftc -swift-version 5 main.swift ../Raumscanner.swiftpm/Post.swift ../Raumscanner.swiftpm/Ablage.swift -o /tmp/pruefung
+          K=$(python3 -c "import secrets,base64;print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('='))"); /tmp/v/bin/python empfaenger.py $K & sleep 3; /tmp/pruefung $K
