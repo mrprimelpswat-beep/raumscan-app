@@ -33,10 +33,10 @@ enum Fotomodell {
     @MainActor static func ausdehnung(_ u: URL) -> Float? { (try? Entity.load(contentsOf: u)).map { let e = $0.visualBounds(relativeTo: nil).extents; return max(e.x, e.y, e.z) } }
 
     static func netz(_ quelle: URL, meter: Float?, nach ziel: URL) throws -> Int {
-        let a = MDLAsset(url: quelle); a.loadTextures()
+        let a = MDLAsset(url: quelle); a.loadTextures(); var gesehen = [String]()
         var ecken = [Float](), dreiecke = [UInt32](), farben = [UInt8](), bilder = [ObjectIdentifier: Bild]()
-        for i in 0..<a.count { try sammle(a.object(at: i), &ecken, &dreiecke, &farben, &bilder) }
-        guard dreiecke.count >= 900 else { throw Fehler("Das Modell ist leer.") }
+        for i in 0..<a.count { try sammle(a.object(at: i), &ecken, &dreiecke, &farben, &bilder, &gesehen) }
+        guard dreiecke.count >= 900 else { throw Fehler("Das Modell ist leer (\(gesehen.prefix(12).joined(separator: ", "))).") }
         var lo = [Float](repeating: .infinity, count: 3), hi = [Float](repeating: -.infinity, count: 3)
         for i in ecken.indices { lo[i % 3] = min(lo[i % 3], ecken[i]); hi[i % 3] = max(hi[i % 3], ecken[i]) }
         let gross = max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]); guard gross.isFinite, gross > 0 else { throw Fehler("Das Modell ist beschädigt.") }
@@ -48,7 +48,8 @@ enum Fotomodell {
         try d.write(to: ziel, options: .atomic); return dreiecke.count / 3
     }
 
-    private static func sammle(_ o: MDLObject, _ ecken: inout [Float], _ dreiecke: inout [UInt32], _ farben: inout [UInt8], _ bilder: inout [ObjectIdentifier: Bild]) throws {
+    private static func sammle(_ o: MDLObject, _ ecken: inout [Float], _ dreiecke: inout [UInt32], _ farben: inout [UInt8], _ bilder: inout [ObjectIdentifier: Bild], _ gesehen: inout [String]) throws {
+        gesehen.append("\(type(of: o)) \((o as? MDLMesh).map { "\($0.vertexCount) Ecken, \($0.submeshes?.count ?? -1) Teile" } ?? "")")
         if let m = o as? MDLMesh {
             let M = MDLTransform.globalTransform(with: m, atTime: 0)
             guard let p = m.vertexAttributeData(forAttributeNamed: MDLVertexAttributePosition, as: .float3) else { throw Fehler("Dem Modell fehlen die Ecken.") }
@@ -69,6 +70,6 @@ enum Fotomodell {
                 }
             }
         }
-        for k in o.children.objects { try sammle(k, &ecken, &dreiecke, &farben, &bilder) }
+        for k in o.children.objects { try sammle(k, &ecken, &dreiecke, &farben, &bilder, &gesehen) }
     }
 }

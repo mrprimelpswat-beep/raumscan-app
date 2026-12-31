@@ -52,5 +52,5 @@ jobs:
       - uses: actions/checkout@v4
       - name: Fotomodell in ein farbiges Netz umrechnen
         run: |
-          cd ipad/test && python3 -m venv /tmp/v && /tmp/v/bin/pip -q install usd-core && /tmp/v/bin/python modell.py /tmp/modell
-          swiftc -swift-version 5 modell/main.swift ../Raumscanner.swiftpm/Fotomodell.swift -o /tmp/pruefung && /tmp/pruefung /tmp/modell
+          cd ipad/test # die USDZ-Dateien baut modell.py; sie liegen fertig bei, weil es die Bibliothek nicht für jeden Mac gibt
+          swiftc -swift-version 5 modell/main.swift ../Raumscanner.swiftpm/Fotomodell.swift -o /tmp/pruefung && /tmp/pruefung modell

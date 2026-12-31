@@ -130,7 +130,9 @@ struct Kameraschritt: View {
     @ObservedObject var a: Aufnahme
     var s: ObjectCaptureSession
     let gruen: Color
-    @State private var runde = 1, hinweis: String?, fragen = false
+    @State private var runde = 1
+    @State private var hinweis: String?
+    @State private var fragen = false
     private var genug: Int { a.wand ? 40 : 25 }
     var body: some View {
         ZStack {
