@@ -1,5 +1,6 @@
 // Oberfläche des Raumscanners: Aufmaß anlegen, jeden Raum mindestens zweimal scannen, prüfen, Plan ansehen, an den PC geben.
-import { Durchgang, projektion, aufrecht, ergebnis, kante, kontrolle, mitVersatz, alsRaum } from "./lidar.js";
+import { Durchgang, projektion, aufrecht, ergebnis, kante, kontrolle, alsRaum } from "./lidar.js";
+import { stufeEin } from "./wolke.js";
 import { planAus } from "./scan.js";
 import { lesen, zeichne } from "./plan.js";
 export const STAND = "1.0", NAMEN = ["Wohnzimmer", "Küche", "Bad", "Schlafzimmer", "Kinderzimmer", "Flur", "WC", "Büro", "Abstellraum", "Keller"];
@@ -128,7 +129,7 @@ const schritte = (n) => h("div", { class: "schritte", "aria-label": `Schritt ${n
 function pruefen(r, M) {
   const e = ergebnis(M), v = e.v;
   if (!v.gut) return void seite(schritte(2), h("div", { class: "stapel eng" }, h("h1", {}, "Die Durchgänge stimmen nicht überein"), h("p", {}, "Noch ein Durchgang klärt, welcher recht hat. Geh an der roten Stelle näher heran und lass dir Zeit.")), h("div", { class: "spalten" }, h("section", { class: "karte" }, raumbild(M[e.i].p, M[e.i].oeff, [...new Set([...v.zeilen.filter((z) => !z.gut && z.wand != null).map((z) => z.wand), ...v.gruende.map((t) => +t.match(/^Wand (\d+) springt/)?.[1] - 1).filter((x) => x >= 0)])])), h("section", { class: "karte" }, h("ul", { class: "stapel eng", style: "padding-left:22px" }, v.gruende.map((t) => h("li", {}, t))), v.zeilen.length > 0 && tabelle(v.zeilen))), h("div", { class: "knoepfe" }, h("button", { class: "haupt", onclick: () => scannen(r, M) }, `Durchgang ${M.length + 1} starten`), h("button", { onclick: () => { if (confirm("Alle Durchgänge dieses Raums verwerfen und neu anfangen?")) scannen(r, []); } }, "Raum neu anfangen")));
-  let { p, h: hoehe, oeff, stufen } = e.raum; for (const t of [...stufen].sort((a, b) => b.wand - a.wand)) { const neu = mitVersatz(p, t.wand, t), ab = t.u; oeff = oeff.flatMap((o) => (o.wand < t.wand ? [o] : o.wand > t.wand ? [{ ...o, wand: o.wand + 2 }] : o.bis <= ab ? [o] : o.von >= ab ? [{ ...o, wand: o.wand + 2, von: o.von - ab, bis: o.bis - ab }] : [o])); p = neu; }
+  let { p, h: hoehe, oeff, stufen } = e.raum; for (const t of [...stufen].sort((a, b) => b.wand - a.wand)) ({ p, oeff } = stufeEin({ p, oeff }, t));
   Object.assign(r, { p, h: hoehe, boden: e.raum.boden, oeff, fragen: stufen.length ? e.fragen.filter((f) => f.wand < Math.min(...stufen.map((t) => t.wand))) : e.fragen, geprueft: Date.now(), durchgaenge: M.length, abweichung: Math.max(...v.zeilen.filter((z) => z.wand != null && /^Wand/.test(z.name)).map((z) => z.ab)) });
   for (const f of r.fotos) if (f.welt) { f.o = [f.welt[0], f.welt[1], f.welt[2] - r.boden]; delete f.welt; } if (!A.raeume.includes(r)) A.raeume.push(r); delete A.gesendet; merke();
   r.fragen.length ? fragen(r) : seite(schritte(2), h("div", { class: "stapel eng" }, h("h1", {}, "Beide Durchgänge stimmen überein"), h("p", {}, `Größter Unterschied an den Wänden: ${cm(r.abweichung)} cm.`)), h("div", { class: "spalten" }, h("section", { class: "karte" }, raumbild(p, oeff)), h("section", { class: "karte" }, tabelle(v.zeilen))), h("div", { class: "knoepfe" }, h("button", { class: "haupt", onclick: () => nachmessen(r) }, "Weiter")));
