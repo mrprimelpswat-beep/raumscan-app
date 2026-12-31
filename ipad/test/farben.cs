@@ -1,18 +1,45 @@
 // Farben aus dem Raumscan auf Wände, Boden, Türen und Fenster übertragen
-// data: { hoehe (mm), raeume: [{x,y,wand,boden}], waende: [id], tueren: [{id,blatt,rahmen}], fenster: [{id,rahmen}] }, Farben als RRGGBB
-double F(double mm) => mm / 304.8;
+// Eine Oberfläche ist „RRGGBB:stoff-BREITExHÖHEr#foto“: Farbe, Material, Fugenmaß in mm, Richtung s/q, Foto aus dem Scan. Alles nach der Farbe kann fehlen.
+// data: { hoehe (mm), muster: {foto:{pfad,mm}}, raeume: [{x,y,wand,boden,teile:[{p:[x1,y1,x2,y2],stoff}]}], waende: [id], tueren: [{id,blatt,rahmen}], fenster: [{id,rahmen}] }, Farben als RRGGBB
+double F(double mm) => mm / 304.8; XYZ ComputeN(Face f, UV uv) => f.ComputeNormal(uv);
 var gemacht = new Dictionary<string, int>(); var offen = new List<string>(); void Zaehle(string k) { gemacht.TryGetValue(k, out var n); gemacht[k] = n + 1; }
-using (var t = new Transaction(doc, "Farben aus dem Scan"))
+using (var t = new Transaction(doc, "Oberflächen aus dem Scan"))
 {
     var w = t.GetFailureHandlingOptions(); w.SetFailuresPreprocessor(new RvtMcp.Plugin.SafeFailuresPreprocessor()); t.SetFailureHandlingOptions(w); t.Start();
     var stoffe = new FilteredElementCollector(doc).OfClass(typeof(Material)).Cast<Material>().GroupBy(m => m.Name).ToDictionary(g => g.Key, g => g.First().Id);
-    ElementId Stoff(string hex)
+    var namen = new Dictionary<string, string> { {"putz","Putz"},{"rauputz","Rauputz"},{"raufaser","Raufaser"},{"tapete","Tapete"},{"bretter","Holzbretter"},{"dielen","Dielen"},{"parkett","Parkett"},{"holz","Holz"},{"fliesen","Fliesen"},{"ziegel","Ziegel"},{"naturstein","Naturstein"},{"beton","Beton"},{"estrich","Estrich"},{"teppich","Teppich"},{"linoleum","Linoleum"},{"metall","Metall"},{"glas","Glas"} };
+    ElementId Fugen(string art, double b, double h, bool senkrecht)
+    { // Modellmuster: Die Fugen haben am Bau und im Plan dieselbe Breite
+        var name = "Scan " + namen[art] + " " + b + (h > 0 ? "x" + h : "") + (h > 0 ? "" : senkrecht ? " senkrecht" : " waagrecht"); var da = FillPatternElement.GetFillPatternElementByName(doc, FillPatternTarget.Model, name); if (da != null) return da.Id;
+        var L = new List<FillGrid>(); double B = F(b), H = F(h), winkel = senkrecht ? Math.PI / 2 : 0;
+        if (h <= 0) L.Add(new FillGrid { Angle = winkel, Origin = new UV(0, 0), Offset = B, Shift = 0 });
+        else if (art == "fliesen") { L.Add(new FillGrid { Angle = 0, Origin = new UV(0, 0), Offset = H, Shift = 0 }); L.Add(new FillGrid { Angle = Math.PI / 2, Origin = new UV(0, 0), Offset = B, Shift = 0 }); }
+        else { L.Add(new FillGrid { Angle = 0, Origin = new UV(0, 0), Offset = H, Shift = 0 }); var g = new FillGrid { Angle = Math.PI / 2, Origin = new UV(0, 0), Offset = B / 2, Shift = H }; g.SetSegments(new List<double> { H, H }); L.Add(g); } // im Verband
+        var m = new FillPattern(name, FillPatternTarget.Model, FillPatternHostOrientation.ToHost); m.SetFillGrids(L); return FillPatternElement.Create(doc, m).Id;
+    }
+    void Foto(Material m, string nr)
+    { // das echte Foto als Textur, zu sehen in „Realistisch“ und im gerenderten Bild
+        var q = data["muster"]?[nr]; if (q == null) return; var basis = new FilteredElementCollector(doc).OfClass(typeof(AppearanceAssetElement)).Cast<AppearanceAssetElement>().FirstOrDefault(a => { var x = a.GetRenderingAsset(); return x != null && x.FindByName("generic_diffuse") != null; }); if (basis == null) { offen.Add("Ohne Fototextur: In diesem Projekt fehlt eine Vorlage dafür."); return; }
+        var neu = basis.Duplicate(m.Name); using (var e = new Autodesk.Revit.DB.Visual.AppearanceAssetEditScope(doc))
+        {
+            var a = e.Start(neu.Id); var d = a.FindByName("generic_diffuse"); if (d.GetSingleConnectedAsset() == null) d.AddConnectedAsset("UnifiedBitmap"); var bild = d.GetSingleConnectedAsset(); ((Autodesk.Revit.DB.Visual.AssetPropertyString)bild.FindByName("unifiedbitmap_Bitmap")).Value = (string)q["pfad"];
+            foreach (var n in new[] { "texture_RealWorldScaleX", "texture_RealWorldScaleY" }) if (bild.FindByName(n) is Autodesk.Revit.DB.Visual.AssetPropertyDistance p) p.Value = UnitUtils.Convert((double)q["mm"], UnitTypeId.Millimeters, p.GetUnitTypeId());
+            if (a.FindByName("generic_glossiness") is Autodesk.Revit.DB.Visual.AssetPropertyDouble gl) gl.Value = .1; e.Commit(true);
+        }
+        m.AppearanceAssetId = neu.Id;
+    }
+    ElementId Stoff(string s)
     {
-        int r = Convert.ToInt32(hex.Substring(0, 2), 16), g = Convert.ToInt32(hex.Substring(2, 2), 16), b = Convert.ToInt32(hex.Substring(4, 2), 16);
-        bool weiss = Math.Min(r, Math.Min(g, b)) >= 238; var name = weiss ? "Scan Weiß" : "Scan " + hex.ToUpperInvariant();
+        var x = System.Text.RegularExpressions.Regex.Match(s, "^([0-9A-Fa-f]{6})(?::([a-z]+)(?:-([0-9]+)(?:x([0-9]+))?)?([sq])?)?(?:#([0-9a-f]{8}))?$"); if (!x.Success) throw new Exception("Unbekannte Oberfläche: " + s); var hex = x.Groups[1].Value;
+        int r = Convert.ToInt32(hex.Substring(0, 2), 16), g = Convert.ToInt32(hex.Substring(2, 2), 16), b = Convert.ToInt32(hex.Substring(4, 2), 16); var art = namen.ContainsKey(x.Groups[2].Value) ? x.Groups[2].Value : "";
+        double breit = x.Groups[3].Success ? double.Parse(x.Groups[3].Value) : 0, hoch = x.Groups[4].Success ? double.Parse(x.Groups[4].Value) : 0; bool senkrecht = x.Groups[5].Value == "s";
+        bool weiss = Math.Min(r, Math.Min(g, b)) >= 238; var name = "Scan " + (art == "" ? "" : namen[art] + " " + (breit > 0 ? breit + (hoch > 0 ? "x" + hoch : senkrecht ? " senkrecht" : " waagrecht") + " " : "")) + (weiss ? "Weiß" : hex.ToUpperInvariant());
         if (stoffe.TryGetValue(name, out var id)) return id;
         id = Material.Create(doc, name); var m = (Material)doc.GetElement(id); double k = weiss ? 1 : .75; // Revit hellt schattierte Flächen auf
-        m.UseRenderAppearanceForShading = false; m.Color = weiss ? new Color(255, 255, 255) : new Color((byte)(r * k), (byte)(g * k), (byte)(b * k)); return stoffe[name] = id;
+        m.UseRenderAppearanceForShading = false; m.Color = weiss ? new Color(255, 255, 255) : new Color((byte)(r * k), (byte)(g * k), (byte)(b * k)); if (art != "") m.MaterialClass = new[] { "bretter", "dielen", "parkett", "holz" }.Contains(art) ? "Holz" : namen[art];
+        if (art != "" && breit > 0) { m.SurfaceForegroundPatternId = Fugen(art, breit, hoch, senkrecht); m.SurfaceForegroundPatternColor = new Color((byte)(r * .45), (byte)(g * .45), (byte)(b * .45)); }
+        if (art != "" && x.Groups[6].Success) using (var st = new SubTransaction(doc)) { st.Start(); try { Foto(m, x.Groups[6].Value); st.Commit(); } catch (Exception e) { st.RollBack(); offen.Add("Fototextur nicht angelegt: " + e.Message); } }
+        return stoffe[name] = id;
     }
     doc.Regenerate();
     double z = F((double)data["hoehe"]) + F(1000);
@@ -27,7 +54,8 @@ using (var t = new Transaction(doc, "Farben aus dem Scan"))
             {
                 var uv = new UV(bb.Min.U + (bb.Max.U - bb.Min.U) * i / 12, bb.Min.V + (bb.Max.V - bb.Min.V) * j / 4); if (!f.IsInside(uv)) continue;
                 var p = f.Evaluate(uv) + f.ComputeNormal(uv) * .25; var raum = doc.GetRoomAtPoint(new XYZ(p.X, p.Y, z)); if (raum == null || !raeume.TryGetValue(raum.Id.Value, out var q)) continue;
-                var c = (string)q["wand"]; if (!string.IsNullOrEmpty(c)) { stimmen.TryGetValue(c, out var n); stimmen[c] = n + 1; }
+                var c = (string)q["wand"]; double nah = F(350); foreach (var te in q["teile"] as JArray ?? new JArray()) { var e = te["p"].Select(v => F((double)v)).ToArray(); double dx = e[2] - e[0], dy = e[3] - e[1], l2 = dx * dx + dy * dy, u = l2 > 0 ? Math.Max(0, Math.Min(1, ((p.X - e[0]) * dx + (p.Y - e[1]) * dy) / l2)) : 0, ab = Math.Sqrt(Math.Pow(p.X - e[0] - u * dx, 2) + Math.Pow(p.Y - e[1] - u * dy, 2)), quer = Math.Abs(ComputeN(f, uv).X * dx + ComputeN(f, uv).Y * dy) / Math.Sqrt(Math.Max(l2, 1e-9)); if (ab < nah && quer < .3) { nah = ab; c = (string)te["stoff"]; } }
+                if (!string.IsNullOrEmpty(c)) { stimmen.TryGetValue(c, out var n); stimmen[c] = n + 1; }
             }
             if (stimmen.Count == 0) continue; doc.Paint(wand.Id, f, Stoff(stimmen.OrderByDescending(x => x.Value).First().Key)); Zaehle("Wandflächen");
         }
