@@ -15,7 +15,11 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
         NotificationCenter.default.addObserver(forName: UIApplication.didBecomeActiveNotification, object: nil, queue: .main) { [weak self] _ in self?.rufe(["art": "wieder"]) }
     }
 
-    private func rufe(_ d: [String: Any]) { web?.callAsyncJavaScript("window.vomGeraet?.(d)", arguments: ["d": d], in: nil, in: .page) { _ in } }
+    /// Bewusst der alte Aufruf: callAsyncJavaScript zieht eine Bibliothek nach, die es erst ab iPadOS 26 gibt; darunter startet die App dann nicht.
+    private func rufe(_ d: [String: Any]) {
+        guard JSONSerialization.isValidJSONObject(d), let b = try? JSONSerialization.data(withJSONObject: d), let s = String(data: b, encoding: .utf8) else { return }
+        web?.evaluateJavaScript("window.vomGeraet?.(\(s));0", completionHandler: nil)
+    }
 
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard let d = m.body as? [String: Any], let art = d["art"] as? String else { return replyHandler(nil, "unbekannt") }
