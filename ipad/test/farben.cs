@@ -2,7 +2,7 @@
 // Eine Oberfläche ist „RRGGBB:stoff-BREITExHÖHEr#foto“: Farbe, Material, Fugenmaß in mm, Richtung s/q, Foto aus dem Scan. Alles nach der Farbe kann fehlen.
 // data: { hoehe (mm), muster: {foto:{pfad,mm}}, raeume: [{x,y,wand,boden,teile:[{p:[x1,y1,x2,y2],stoff}]}], waende: [id], tueren: [{id,blatt,rahmen}], fenster: [{id,rahmen}] }, Farben als RRGGBB
 double F(double mm) => mm / 304.8; XYZ ComputeN(Face f, UV uv) => f.ComputeNormal(uv);
-var gemacht = new Dictionary<string, int>(); var offen = new List<string>(); void Zaehle(string k) { gemacht.TryGetValue(k, out var n); gemacht[k] = n + 1; }
+var gemacht = new Dictionary<string, int>(); var offen = new List<string>(); var versucht = new HashSet<string>(); void Zaehle(string k) { gemacht.TryGetValue(k, out var n); gemacht[k] = n + 1; }
 using (var t = new Transaction(doc, "Oberflächen aus dem Scan"))
 {
     var w = t.GetFailureHandlingOptions(); w.SetFailuresPreprocessor(new RvtMcp.Plugin.SafeFailuresPreprocessor()); t.SetFailureHandlingOptions(w); t.Start();
@@ -17,13 +17,21 @@ using (var t = new Transaction(doc, "Oberflächen aus dem Scan"))
         else { L.Add(new FillGrid { Angle = 0, Origin = new UV(0, 0), Offset = H, Shift = 0 }); var g = new FillGrid { Angle = Math.PI / 2, Origin = new UV(0, 0), Offset = B / 2, Shift = H }; g.SetSegments(new List<double> { H, H }); L.Add(g); } // im Verband
         var m = new FillPattern(name, FillPatternTarget.Model, FillPatternHostOrientation.ToHost); m.SetFillGrids(L); return FillPatternElement.Create(doc, m).Id;
     }
-    void Foto(Material m, string nr)
-    { // das echte Foto als Textur, zu sehen in „Realistisch“ und im gerenderten Bild
-        var q = data["muster"]?[nr]; if (q == null) return; var basis = new FilteredElementCollector(doc).OfClass(typeof(AppearanceAssetElement)).Cast<AppearanceAssetElement>().FirstOrDefault(a => { var x = a.GetRenderingAsset(); return x != null && x.FindByName("generic_diffuse") != null; }); if (basis == null) { offen.Add("Ohne Fototextur: In diesem Projekt fehlt eine Vorlage dafür."); return; }
+    void Aussehen(Material m, string nr, Color farbe)
+    { // für „Realistisch“ und gerenderte Bilder: das echte Foto als Textur, ohne Foto die gescannte Farbe
+        var q = nr == "" ? null : data["muster"]?[nr]; var basis = new FilteredElementCollector(doc).OfClass(typeof(AppearanceAssetElement)).Cast<AppearanceAssetElement>().FirstOrDefault(a => { var x = a.GetRenderingAsset(); return x != null && x.FindByName("generic_diffuse") != null; }); if (basis == null) { offen.Add("In „Realistisch“ fehlen die Farben: In diesem Projekt gibt es keine Vorlage dafür."); return; }
         var neu = basis.Duplicate(m.Name); using (var e = new Autodesk.Revit.DB.Visual.AppearanceAssetEditScope(doc))
         {
-            var a = e.Start(neu.Id); var d = a.FindByName("generic_diffuse"); if (d.GetSingleConnectedAsset() == null) d.AddConnectedAsset("UnifiedBitmap"); var bild = d.GetSingleConnectedAsset(); ((Autodesk.Revit.DB.Visual.AssetPropertyString)bild.FindByName("unifiedbitmap_Bitmap")).Value = (string)q["pfad"];
+            var a = e.Start(neu.Id); var d = a.FindByName("generic_diffuse");
+            foreach (var n in new[] { "generic_bump_map", "generic_transparency", "generic_cutout_opacity" }) if (a.FindByName(n) is Autodesk.Revit.DB.Visual.AssetProperty v && v.NumberOfConnectedProperties > 0) v.RemoveConnectedAsset(); // Reste der Vorlage
+            foreach (var n in new[] { "generic_transparency", "generic_self_illum_luminance" }) if (a.FindByName(n) is Autodesk.Revit.DB.Visual.AssetPropertyDouble v) v.Value = 0;
+            if (a.FindByName("common_Tint_toggle") is Autodesk.Revit.DB.Visual.AssetPropertyBoolean ton) ton.Value = false;
+            if (q == null) { if (d.NumberOfConnectedProperties > 0) d.RemoveConnectedAsset(); ((Autodesk.Revit.DB.Visual.AssetPropertyDoubleArray4d)d).SetValueAsColor(farbe); }
+            else
+            {
+            if (d.GetSingleConnectedAsset() == null) d.AddConnectedAsset("UnifiedBitmap"); var bild = d.GetSingleConnectedAsset(); ((Autodesk.Revit.DB.Visual.AssetPropertyString)bild.FindByName("unifiedbitmap_Bitmap")).Value = (string)q["pfad"];
             foreach (var n in new[] { "texture_RealWorldScaleX", "texture_RealWorldScaleY" }) if (bild.FindByName(n) is Autodesk.Revit.DB.Visual.AssetPropertyDistance p) p.Value = UnitUtils.Convert((double)q["mm"], UnitTypeId.Millimeters, p.GetUnitTypeId());
+            }
             if (a.FindByName("generic_glossiness") is Autodesk.Revit.DB.Visual.AssetPropertyDouble gl) gl.Value = .1; e.Commit(true);
         }
         m.AppearanceAssetId = neu.Id;
@@ -34,11 +42,12 @@ using (var t = new Transaction(doc, "Oberflächen aus dem Scan"))
         int r = Convert.ToInt32(hex.Substring(0, 2), 16), g = Convert.ToInt32(hex.Substring(2, 2), 16), b = Convert.ToInt32(hex.Substring(4, 2), 16); var art = namen.ContainsKey(x.Groups[2].Value) ? x.Groups[2].Value : "";
         double breit = x.Groups[3].Success ? double.Parse(x.Groups[3].Value) : 0, hoch = x.Groups[4].Success ? double.Parse(x.Groups[4].Value) : 0; bool senkrecht = x.Groups[5].Value == "s";
         bool weiss = Math.Min(r, Math.Min(g, b)) >= 238; var name = "Scan " + (art == "" ? "" : namen[art] + " " + (breit > 0 ? breit + (hoch > 0 ? "x" + hoch : senkrecht ? " senkrecht" : " waagrecht") + " " : "")) + (weiss ? "Weiß" : hex.ToUpperInvariant());
-        if (stoffe.TryGetValue(name, out var id)) return id;
-        id = Material.Create(doc, name); var m = (Material)doc.GetElement(id); double k = weiss ? 1 : .75; // Revit hellt schattierte Flächen auf
+        bool da = stoffe.TryGetValue(name, out var id); if (!da) id = Material.Create(doc, name); var m = (Material)doc.GetElement(id); double k = weiss ? 1 : .75; // Revit hellt schattierte Flächen auf
+        if (!da) {
         m.UseRenderAppearanceForShading = false; m.Color = weiss ? new Color(255, 255, 255) : new Color((byte)(r * k), (byte)(g * k), (byte)(b * k)); if (art != "") m.MaterialClass = new[] { "bretter", "dielen", "parkett", "holz" }.Contains(art) ? "Holz" : namen[art];
         if (art != "" && breit > 0) { m.SurfaceForegroundPatternId = Fugen(art, breit, hoch, senkrecht); m.SurfaceForegroundPatternColor = new Color((byte)(r * .45), (byte)(g * .45), (byte)(b * .45)); }
-        if (art != "" && x.Groups[6].Success) using (var st = new SubTransaction(doc)) { st.Start(); try { Foto(m, x.Groups[6].Value); st.Commit(); } catch (Exception e) { st.RollBack(); offen.Add("Fototextur nicht angelegt: " + e.Message); } }
+        }
+        if (m.AppearanceAssetId == ElementId.InvalidElementId && versucht.Add(name)) using (var st = new SubTransaction(doc)) { st.Start(); try { Aussehen(m, x.Groups[6].Value, weiss ? new Color(250, 250, 250) : new Color((byte)r, (byte)g, (byte)b)); st.Commit(); } catch (Exception e) { st.RollBack(); offen.Add("Farbe für „Realistisch“ nicht angelegt: " + e.Message); } }
         return stoffe[name] = id;
     }
     doc.Regenerate();
