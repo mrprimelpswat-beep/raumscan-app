@@ -218,7 +218,7 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
     private func stab(_ l: Double, _ f: UIColor, waagerecht: Bool, x: Double, y: Double, z: Double, w: Double) -> SCNNode {
         let k = SCNBox(width: waagerecht ? l : 0.012, height: waagerecht ? 0.012 : l, length: 0.012, chamferRadius: 0)
         k.firstMaterial?.diffuse.contents = f; k.firstMaterial?.lightingModel = .constant; k.firstMaterial?.readsFromDepthBuffer = false
-        let n = SCNNode(geometry: k); n.position = SCNVector3(x, y, z); n.eulerAngles.y = Float(w)
+        let n = SCNNode(geometry: k); n.position = SCNVector3(x, y, z); n.eulerAngles.y = Float(w); n.renderingOrder = 20 // über Netz und Streifen
         return n
     }
 }
