@@ -32,7 +32,7 @@ function loese(n, zeilen) { // kleinste Quadrate über Normalgleichungen; zeilen
 /** Punkte entzerren: Drift verteilen, rechtwinklig ausrichten, gemessene Maße exakt einhalten, Räume aneinander anpassen. */
 export function entzerre(scan) {
   const drift = (q) => (scan.runde?.weg ? [q[0] - (scan.runde.dx * Math.min(q[2] ?? 0, scan.runde.weg)) / scan.runde.weg, q[1] - (scan.runde.dy * Math.min(q[2] ?? 0, scan.runde.weg)) / scan.runde.weg] : [q[0], q[1]]);
-  const R = (scan.raeume ?? []).filter((r) => r.p?.length > 2).map(ordne).map((r) => ({ lidar: !!r.lidar, name: r.name || "Raum", h: r.h || 2.5, mess: r.mess ?? {}, p: r.p.map(drift), oeff: (r.oeff ?? []).map((o) => ({ ...o, a: drift(o.a), b: drift(o.b) })), moebel: (r.moebel ?? []).map((m) => ({ ...m, a: drift(m.a), b: drift(m.b), c: m.c && drift(m.c) })) }));
+  const R = (scan.raeume ?? []).filter((r) => r.p?.length > 2).map(ordne).map((r) => ({ lidar: !!r.lidar, offen: r.offen, name: r.name || "Raum", h: r.h || 2.5, mess: r.mess ?? {}, p: r.p.map(drift), oeff: (r.oeff ?? []).map((o) => ({ ...o, a: drift(o.a), b: drift(o.b) })), moebel: (r.moebel ?? []).map((m) => ({ ...m, a: drift(m.a), b: drift(m.b), c: m.c && drift(m.c) })) }));
   if (!R.length) return [];
   const viertel = (w) => w - Math.round(w / (Math.PI / 2)) * (Math.PI / 2), alle = R.flatMap((r) => r.p.map((_, i) => { const e = kante(r.p, i); return [Math.atan2(e.r[1], e.r[0]), e.l]; }));
   const nahe = (w) => alle.filter(([v]) => Math.abs(viertel(v - w)) < .14), stimmen = (w) => nahe(w).reduce((s, [v, l]) => s + l * (1 - Math.abs(viertel(v - w))), 0);
@@ -139,6 +139,7 @@ export function planAus(scan) {
   if (!R.length) return null;
   const klein = R.flatMap((r) => vereinfache(r, D, hinweise));
   const { p: kontur, teile } = umriss(R, D), innen = [], zwischen = [], deckt = new Map();
+  for (const r of R) for (const t of r.offen ?? []) hinweise.push(`${r.name}: ${t}`);
   if (teile > 1) hinweise.push("Einige Räume hängen nicht zusammen. Fehlt ein Flur dazwischen?");
   const decke = (k, u, o) => (deckt.get(k) ?? deckt.set(k, []).get(k)).push([u, o]);
   R.forEach((r, ri) => r.p.forEach((_, i) => { const e = kante(r.p, i);
