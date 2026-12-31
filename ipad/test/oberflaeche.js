@@ -1,5 +1,5 @@
 // Ganze Bedienung mit simuliertem LiDAR: Aufmaß anlegen, zwei Durchgänge, Fragen, Kontrollmaß, Plan, Senden. node oberflaeche.js [hoch|quer] [hell|dunkel] [fehler]
-const { chromium } = require("playwright"), fs = require("fs"), path = require("path"), K = path.join(__dirname, "../Raumscanner.swiftpm/Kern"), [form = "quer", farbe = "hell", fall = ""] = process.argv.slice(2), aus = process.env.BILDER || "/tmp/bilder"; fs.mkdirSync(aus, { recursive: true });
+const { chromium } = require("playwright"), fs = require("fs"), path = require("path"), K = path.join(__dirname, "../Kern"), [form = "quer", farbe = "hell", fall = ""] = process.argv.slice(2), aus = process.env.BILDER || "/tmp/bilder"; fs.mkdirSync(aus, { recursive: true });
 let schlecht = 0; const ok = (t, w) => { console.log(w ? "OK    " : "FEHLER", t); if (!w) schlecht++; };
 (async () => {
   const b = await chromium.launch(), s = await b.newPage({ viewport: form === "quer" ? { width: 1194, height: 834 } : { width: 834, height: 1194 }, colorScheme: farbe === "hell" ? "light" : "dark", hasTouch: true }); s.on("pageerror", (e) => ok("Skriptfehler " + e.stack, false)); s.on("console", (m) => m.type() === "error" && !/404/.test(m.text()) && ok("Konsole " + m.text(), false)); s.on("dialog", (d) => d.accept());

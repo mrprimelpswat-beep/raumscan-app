@@ -1,5 +1,5 @@
 // Simulierter Rohbau: LiDAR mit Rauschen, Drift, ungenauen Rändern. Zwei Durchgänge je Raum, falsch darf nie als geprüft gelten.
-const K="/home/user/raumscan-app/ipad/Raumscanner.swiftpm/Kern/";import * as s from "./sim.mjs";const {Durchgang,ergebnis,projektion,kante}=await import(K+"lidar.js");
+const K="/home/user/raumscan-app/ipad/Kern/";import * as s from "./sim.mjs";const {Durchgang,ergebnis,projektion,kante}=await import(K+"lidar.js");
 const R={Zimmer:[[[0,0],[4.2,0],[4.2,5.1],[0,5.1]],[[0,1,2.01,0,2.13],[2,1,2.76,.9,2.27]],[],[[1.2,1.2],[3,1.4],[3.1,3.8],[1.1,3.9]],2.62],
  Bad:[[[0,0],[1.9,0],[1.9,2.6],[0,2.6]],[[1,.3,1.18,0,2.1]],[],[[.8,.8],[1.2,1.8]],2.6],
  L:[[[0,0],[6,0],[6,3],[3.4,3],[3.4,5.2],[0,5.2]],[[0,2,3.01,0,2.1],[5,1,2.51,.9,2.2]],[[4.8,2.3,6,3,1]],[[1.5,1.5],[4.8,1.4],[1.8,3.9]],2.75],

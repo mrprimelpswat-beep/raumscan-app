@@ -10,8 +10,8 @@ let package = Package(
             name: "Raumscanner",
             targets: ["Raumscanner"],
             bundleIdentifier: "de.raumscan.ipad",
-            displayVersion: "1.0",
-            bundleVersion: "1",
+            displayVersion: "1.1",
+            bundleVersion: "2",
             appIcon: .placeholder(icon: .map),
             accentColor: .presetColor(.green),
             supportedDeviceFamilies: [.pad, .phone],
@@ -22,5 +22,5 @@ let package = Package(
             ]
         )
     ],
-    targets: [.executableTarget(name: "Raumscanner", path: ".", resources: [.copy("Kern")])]
+    targets: [.executableTarget(name: "Raumscanner", path: ".")]
 )
