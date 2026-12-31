@@ -6,8 +6,11 @@ permissions:
   contents: read
 jobs:
   bauen:
-    runs-on: macos-15
-    timeout-minutes: 25
+    strategy: # zwei Warteschlangen, denn oft ist nur eine Sorte Mac frei
+      fail-fast: false
+      matrix: { mac: [macos-15, macos-15-intel] }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
       - name: Für das iPad übersetzen
@@ -21,14 +24,14 @@ jobs:
           A=$(find /tmp/r/Build/Products/Release-iphoneos -maxdepth 1 -name "*.app" | head -1); mkdir -p /tmp/ipa/Payload && cp -R "$A" /tmp/ipa/Payload/Raumscanner.app && cd /tmp/ipa && zip -qry Raumscanner.ipa Payload
           ls -la Raumscanner.ipa Payload/Raumscanner.app; plutil -p Payload/Raumscanner.app/Info.plist; lipo -info Payload/Raumscanner.app/Raumscanner; otool -L Payload/Raumscanner.app/Raumscanner | grep -v "/System/Library/Frameworks"
       - uses: actions/upload-artifact@v4
-        with: { name: app, path: /tmp/ipa/Raumscanner.ipa }
+        with: { name: 'app-${{ matrix.mac }}', path: /tmp/ipa/Raumscanner.ipa }
       - name: Im Simulator starten
         run: |
           cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/s CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|BUILD" | sort -u
           bash ../test/simulator.sh
       - uses: actions/upload-artifact@v4
         if: always()
-        with: { name: bilder, path: /tmp/bilder }
+        with: { name: 'bilder-${{ matrix.mac }}', path: /tmp/bilder }
   versand:
     runs-on: macos-15
     timeout-minutes: 12
