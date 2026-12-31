@@ -9,10 +9,10 @@ echo "$G"
 eine() {
   xcrun simctl boot $2; xcrun simctl bootstatus $2 > /dev/null; xcrun simctl install $2 "$A"; xcrun simctl launch $2 de.raumscan.ipad; sleep 20
   xcrun simctl io $2 screenshot /tmp/bilder/hell-$1.png; xcrun simctl ui $2 appearance dark; sleep 4; xcrun simctl io $2 screenshot /tmp/bilder/dunkel-$1.png
-  xcrun simctl terminate $2 de.raumscan.ipad; xcrun simctl launch $2 de.raumscan.ipad -beispiel; sleep 12; xcrun simctl io $2 screenshot /tmp/bilder/beispiel-$1.png # Netz schreiben und lesen, 3D-Ansicht
+  xcrun simctl terminate $2 de.raumscan.ipad; xcrun simctl launch $2 de.raumscan.ipad -beispiel; sleep 20; xcrun simctl io $2 screenshot /tmp/bilder/beispiel-$1.png # Netz schreiben und lesen, 3D-Ansicht
   xcrun simctl spawn $2 launchctl list | grep -q de.raumscan.ipad && echo "LAEUFT auf $1" || { echo "LAEUFT NICHT auf $1"; touch /tmp/kaputt; }
 }
-while read -r v u; do eine $v $u & done <<< "$G"; wait; sleep 4
+while read -r v u; do eine $v $u < /dev/null; xcrun simctl shutdown $u; done <<< "$G"; sleep 4 # nacheinander: zwei zugleich überlasten den Cloud-Rechner
 for f in ~/Library/Logs/DiagnosticReports/Raumscanner*.ips; do test -f "$f" && python3 -c '
 import json,sys
 j=json.loads(open(sys.argv[1]).read().split("\n",1)[1]);print("ABSTURZ",j.get("exception"),j.get("termination"),j.get("asi"));b=j["usedImages"]

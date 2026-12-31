@@ -35,12 +35,12 @@ struct Start: View {
                 Button("Noch einmal versuchen") { zuLange = false; bruecke.lade(); warte() }.buttonStyle(.bordered).tint(.white).controlSize(.large)
             } else {
                 ProgressView().controlSize(.large).tint(.white)
-                Text("Raumscanner 2.0 startet").font(.title2.bold())
+                Text("Raumscanner startet").font(.title2.bold())
                 Text("Schritt \(schritt) von 3: " + ["App", "LiDAR-Sensor", "Oberfläche"][schritt - 1])
             }
         }
         .padding(32).frame(maxWidth: 620, maxHeight: .infinity).frame(maxWidth: .infinity)
         .foregroundStyle(.white).background(Color(red: 0.12, green: 0.44, blue: 0.36).ignoresSafeArea()).onAppear(perform: warte)
     }
-    private func warte() { DispatchQueue.main.asyncAfter(deadline: .now() + 15) { zuLange = true } }
+    private func warte() { DispatchQueue.main.asyncAfter(deadline: .now() + 30) { zuLange = true } }
 }

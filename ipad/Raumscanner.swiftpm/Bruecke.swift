@@ -68,7 +68,7 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
 
     func pruefeSensor() { lidar = Messung.geht }
     func lade() {
-        protokoll = ["Raumscanner 2.1, \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(lidar ? "ja" : "nein")"]
+        protokoll = ["Raumscanner \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""), \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(lidar ? "ja" : "nein")"]
         web?.load(URLRequest(url: URL(string: "raum://app/index.html" + (ProcessInfo.processInfo.arguments.contains("-beispiel") ? "?beispiel" : ""))!))
     }
     private func notiere(_ t: String) { if protokoll.count < 40 { protokoll.append(t) } }
