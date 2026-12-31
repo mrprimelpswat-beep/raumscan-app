@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#1f6f5c">
+<meta name="robots" content="noindex">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<title>Raumscanner</title>
+<link rel="icon" href="zeichen.svg">
+<link rel="manifest" href="manifest.json">
+<link rel="stylesheet" href="scanner.css">
+<script type="module" src="scanner.js"></script>
+</head>
+<body>
+<main id="seite"></main>
+<div id="ar" hidden>
+  <canvas id="bild"></canvas>
+  <div class="oben"><b id="ar-titel" role="status"></b><span id="ar-hinweis" role="alert"></span></div>
+  <div class="unten">
+    <div class="wahl" id="ar-wahl"></div>
+    <button class="haupt" id="ar-haupt"></button>
+    <div class="reihe" id="ar-reihe"></div>
+  </div>
+</div>
+</body>
+</html>

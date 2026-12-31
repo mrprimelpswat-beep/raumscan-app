@@ -1,0 +1,44 @@
+:root { --blatt: #fff; --grund: #eef1f0; --linie: #d5dcd9; --text: #18211e; --leise: #55625d; --gruen: #1f6f5c; --gruen-hell: #e2efea; --auf-gruen: #fff; --rot: #b8321f; --gelb: #8a5a00; --gelb-hell: #fdf3dc; --plan: #fdfdfb; --wand: #22302b; --boden: #f3f5f2; --glas: #3b86b8; --mass: #5b6864; }
+@media (prefers-color-scheme: dark) { :root { --blatt: #1b2220; --grund: #121716; --linie: #35403c; --text: #e8edeb; --leise: #a2afaa; --gruen: #57b89c; --gruen-hell: #1f3a32; --auf-gruen: #0c1a16; --rot: #f08a76; --gelb: #e6bb62; --gelb-hell: #362c15; --plan: #171d1b; --wand: #dfe7e4; --boden: #1e2623; --glas: #6cb4e2; --mass: #a2afaa; } }
+* { box-sizing: border-box; margin: 0; } [hidden] { display: none !important; }
+body { background: var(--grund); color: var(--text); font: 16px/1.5 system-ui, Roboto, sans-serif; }
+button, input, select { font: inherit; color: inherit; } :focus-visible { outline: 3px solid var(--gruen); outline-offset: 2px; }
+main { max-width: 620px; margin: 0 auto; padding: 24px 16px 40px; display: grid; gap: 20px; }
+h1 { font-size: 28px; line-height: 1.15; letter-spacing: -.02em; font-weight: 600; } h2 { font-size: 18px; font-weight: 600; } p, .leise { color: var(--leise); }
+ol { padding-left: 22px; display: grid; gap: 8px; }
+button, .knopf { min-height: 48px; border-radius: 12px; border: 1px solid var(--linie); background: var(--blatt); padding: 0 16px; cursor: pointer; }
+button.haupt { background: var(--gruen); border-color: var(--gruen); color: var(--auf-gruen); font-weight: 600; width: 100%; min-height: 56px; font-size: 17px; } button:disabled { opacity: .5; }
+.stapel { display: grid; gap: 10px; } .hinweis { background: var(--gelb-hell); color: var(--gelb); border-radius: 12px; padding: 12px 14px; }
+.raum { background: var(--blatt); border: 1px solid var(--linie); border-radius: 14px; padding: 16px; display: grid; gap: 12px; }
+.raum header { display: flex; gap: 10px; } .raum header input { flex: 1; min-width: 0; font-weight: 600; }
+input { min-height: 48px; border: 1px solid var(--linie); border-radius: 10px; background: var(--blatt); padding: 0 12px; width: 100%; }
+.innen { display: grid; grid-template-columns: 116px minmax(0, 1fr); gap: 14px; align-items: start; } .innen svg { width: 100%; height: auto; max-height: 180px; }
+.mass { display: grid; grid-template-columns: minmax(0, 1fr) 92px; gap: 4px 10px; align-items: center; } .mass small { color: var(--leise); display: block; } .mass input { text-align: right; } .mass .warn { grid-column: 1 / -1; color: var(--rot); font-size: 14px; }
+.plankarte { background: var(--plan); border: 1px solid var(--linie); border-radius: 14px; overflow: hidden; } .plankarte svg { display: block; width: 100%; height: auto; max-height: 70vh; }
+.umriss { fill: var(--boden); stroke: var(--wand); stroke-width: 3; vector-effect: non-scaling-stroke; } .seite { stroke: var(--wand); stroke-width: 3; vector-effect: non-scaling-stroke; } .seite.an { stroke: var(--gruen); stroke-width: 7; } .nr { fill: var(--gruen); font-weight: 700; text-anchor: middle; }
+/* Grundriss aus plan.js, gleich wie in der App */
+svg.plan { display: block; width: 100%; max-height: 460px; }
+.bild canvas { display: block; width: 100%; height: 380px; touch-action: none; cursor: grab; } .bild canvas:active { cursor: grabbing; }
+.buehne .planblatt { border: 0; border-radius: 0; } .buehne .bild svg.plan { max-height: none; height: 100%; position: absolute; inset: 0; } .buehne .bild canvas { position: absolute; inset: 0; height: 100%; }
+.dachknopf { position: absolute; left: 12px; bottom: 12px; background: var(--blatt); }
+.plan-mini { display: none; } 
+@media (min-width: 1080px) { .plan-voll { display: none; } .plan-mini { display: flex; align-items: center; gap: 14px; width: 100%; text-align: left; border: 1px solid var(--linie); border-radius: 12px; background: var(--blatt); padding: 8px 14px 8px 8px; } .plan-mini:hover, .plan-mini[aria-current=true] { border-color: var(--gruen); } .plan-mini svg { width: 104px; height: 76px; flex: none; background: var(--plan); border-radius: 6px; } .plan-mini small { display: block; color: var(--leise); } }
+.leerbuehne { display: grid; place-content: center; justify-items: center; gap: 14px; text-align: center; padding: 32px; background-image: linear-gradient(var(--raster) 1px, transparent 1px), linear-gradient(90deg, var(--raster) 1px, transparent 1px); background-size: 22px 22px; }
+.leerbuehne svg { width: min(440px, 80%); height: auto; } .leerbuehne p { max-width: 38ch; color: var(--leise); }
+.wartet { padding: 28px; text-align: center; color: var(--leise); border: 1px dashed var(--linie); border-radius: 12px; }
+
+svg.plan { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif; user-select: none; }
+.plan .boden { fill: var(--boden); } .plan .wand { fill: none; stroke: var(--wand); stroke-linejoin: miter; } .plan .wand.neu { stroke: var(--rot); } .plan .wand.abbruch { stroke: var(--gelb); stroke-dasharray: .25 .15; opacity: .8; }
+.plan .loch { fill: var(--plan); } .plan .glas { stroke: var(--glas); stroke-width: .025; } .plan .fein { stroke: var(--wand); stroke-width: .025; } .plan .blatt { stroke: var(--wand); stroke-width: .045; } .plan .bogen { fill: none; stroke: var(--mass); stroke-width: .018; }
+.plan .treppe rect, .plan .treppe line, .plan .lauf { fill: none; stroke: var(--mass); stroke-width: .022; } .plan .lauf { stroke-width: .035; }
+.plan text { fill: var(--text); text-anchor: middle; } .plan .name { font-weight: 600; } .plan .fl { fill: var(--leise); } .plan .warn, .plan .dunkel .fl { fill: var(--rot); }
+.plan .raum text, .plan .frage text { paint-order: stroke; stroke: var(--boden); stroke-width: .08; stroke-linejoin: round; }
+.plan .mass line { stroke: var(--mass); stroke-width: .014; } .plan .mass .strich { stroke: var(--text); stroke-width: .035; } .plan .mass text { fill: var(--text); }
+.plan .nord circle, .plan .nord path { fill: none; stroke: var(--mass); stroke-width: .02; } .plan .nord .voll { fill: var(--mass); }
+.plan .frage circle { fill: var(--gelb); } .plan .frage text { fill: var(--gelb); font-weight: 600; } .plan .frage circle + text { fill: var(--blatt); stroke: none; }
+/* Kamera */
+#ar { position: fixed; inset: 0; color: #fff; touch-action: manipulation; user-select: none; } #bild { position: absolute; inset: 0; width: 100%; height: 100%; }
+.oben, .unten { position: absolute; left: 12px; right: 12px; display: grid; gap: 8px; } .oben { top: calc(12px + env(safe-area-inset-top)); } .unten { bottom: calc(16px + env(safe-area-inset-bottom)); }
+.oben b { background: #101614e0; border-radius: 12px; padding: 12px 14px; font-size: 17px; font-weight: 600; } .oben span:not(:empty) { background: #fdf3dc; color: #6b4600; border-radius: 12px; padding: 10px 14px; }
+#ar button { background: #101614e0; border-color: #ffffff40; color: #fff; } #ar button.haupt { background: #1f6f5c; border-color: #57e0b4; min-height: 68px; font-size: 19px; } #ar button[aria-pressed=true] { background: #57e0b4; color: #0c1a16; border-color: #57e0b4; font-weight: 600; }
+.reihe { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; } #ar .reihe button { padding: 0 6px; } .wahl { display: flex; flex-wrap: wrap; gap: 8px; } .wahl:empty { display: none; }
