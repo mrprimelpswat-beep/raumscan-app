@@ -23,7 +23,8 @@ enum Fotomodell {
         }
         /// Mittel über 3 × 3 Bildpunkte; v zeigt im Modell nach oben, im Bild nach unten
         func farbe(_ u: Float, _ v: Float) -> (UInt8, UInt8, UInt8) {
-            let x = Int((u - u.rounded(.down)) * Float(b)), y = Int((1 - (v - v.rounded(.down))) * Float(h)); var s = (0, 0, 0)
+            func in01(_ a: Float) -> Float { a >= 0 && a <= 1 ? a : a - a.rounded(.down) } // genau 1 ist der Bildrand, nicht wieder der Anfang
+            let x = min(b - 1, Int(in01(u) * Float(b))), y = min(h - 1, Int((1 - in01(v)) * Float(h))); var s = (0, 0, 0)
             for j in -1...1 { for i in -1...1 { let q = 4 * (min(h - 1, max(0, y + j)) * b + min(b - 1, max(0, x + i))); s.0 += Int(roh[q]); s.1 += Int(roh[q + 1]); s.2 += Int(roh[q + 2]) } }
             return (UInt8(s.0 / 9), UInt8(s.1 / 9), UInt8(s.2 / 9))
         }
