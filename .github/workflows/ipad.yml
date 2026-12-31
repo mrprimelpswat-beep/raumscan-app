@@ -42,3 +42,15 @@ jobs:
           cd ipad/test && python3 -m venv /tmp/v && /tmp/v/bin/pip -q install cryptography
           swiftc -swift-version 5 main.swift ../Raumscanner.swiftpm/Post.swift ../Raumscanner.swiftpm/Ablage.swift -o /tmp/pruefung
           K=$(python3 -c "import secrets,base64;print(base64.urlsafe_b64encode(secrets.token_bytes(32)).decode().rstrip('='))"); /tmp/v/bin/python empfaenger.py $K & sleep 3; /tmp/pruefung $K
+  modell:
+    strategy:
+      fail-fast: false
+      matrix: { mac: [macos-15, macos-15-intel] }
+    runs-on: ${{ matrix.mac }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fotomodell in ein farbiges Netz umrechnen
+        run: |
+          cd ipad/test && python3 -m venv /tmp/v && /tmp/v/bin/pip -q install usd-core && /tmp/v/bin/python modell.py /tmp/modell
+          swiftc -swift-version 5 modell/main.swift ../Raumscanner.swiftpm/Fotomodell.swift -o /tmp/pruefung && /tmp/pruefung /tmp/modell

@@ -8,6 +8,7 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
     weak var web: WKWebView?
     @Published private(set) var bereit = false
     @Published private(set) var kamera = false
+    @Published private(set) var aufnahme: Aufnahme?
     private var lidar = false
     private(set) var protokoll: [String] = []
     private var datei: ((String?) -> Void)?
@@ -28,7 +29,7 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
     func userContentController(_ c: WKUserContentController, didReceive m: WKScriptMessage, replyHandler: @escaping (Any?, String?) -> Void) {
         guard let d = m.body as? [String: Any], let art = d["art"] as? String else { return replyHandler(nil, "unbekannt") }
         switch art {
-        case "geraet": bereit = true; replyHandler(["lidar": lidar, "netz": lidar && Messung.netzGeht, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
+        case "geraet": bereit = true; replyHandler(["lidar": lidar, "netz": lidar && Messung.netzGeht, "foto3d": MainActor.assumeIsolated { Aufnahme.geht }, "foto3dWand": MainActor.assumeIsolated { Aufnahme.wandGeht }, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
         case "jsfehler": notiere("Skript: \(d["text"] as? String ?? "?")"); replyHandler(true, nil)
         case "start": kamera = true; messung.start(neu: d["neu"] as? Bool ?? false, netzNeu: d["netzNeu"] as? Bool ?? false); replyHandler(true, nil)
         case "takt": messung.takt = d["an"] as? Bool ?? false; messung.scharf = messung.takt && d["scharf"] as? Bool ?? false; replyHandler(true, nil)
@@ -41,6 +42,9 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
         case "netz": messung.netz(nach: Ablage.netz(d["id"] as? String ?? "x")) { replyHandler($0, nil) }
         case "lege": let b = Data(base64Encoded: d["b"] as? String ?? ""), u = Ablage.netz(d["id"] as? String ?? "x"); replyHandler(b.map { (try? $0.write(to: u, options: .atomic)) != nil } ?? false, nil)
         case "netzWeg": (d["ids"] as? [String] ?? []).forEach { try? FileManager.default.removeItem(at: Ablage.netz($0)) }; replyHandler(true, nil)
+        case "foto3d": MainActor.assumeIsolated { fotografiere(d) }; replyHandler(true, nil)
+        case "foto3dStand": let id = d["id"] as? String ?? "x"; replyHandler(["netz": FileManager.default.fileExists(atPath: Ablage.netz(id).path), "fotos": MainActor.assumeIsolated { Aufnahme.fotosDa(id) }], nil)
+        case "foto3dWeg": (d["ids"] as? [String] ?? []).forEach { i in MainActor.assumeIsolated { Aufnahme.weg(i) }; try? FileManager.default.removeItem(at: Ablage.netz(i)) }; replyHandler(true, nil)
         case "merke": replyHandler(Ablage.merke(d["text"] as? String ?? ""), nil)
         case "hole": replyHandler(Ablage.hole(), nil)
         case "fuehlen": UINotificationFeedbackGenerator().notificationOccurred(d["gut"] as? Bool == true ? .success : .warning); replyHandler(true, nil)
@@ -55,6 +59,13 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
         }
     }
 
+    /// Möbel mit Fotos aufnehmen. Das Ergebnis liegt als Netz in der Ablage, die Oberfläche erfährt es als Ereignis oder fragt später mit „foto3dStand“ nach.
+    @MainActor private func fotografiere(_ d: [String: Any]) {
+        guard aufnahme == nil, Aufnahme.geht, let id = d["id"] as? String else { return rufe(["art": "foto3d", "id": d["id"] as? String ?? "", "fehler": "Dieses iPad kann keine Fotomodelle berechnen."]) }
+        messung.halt(); let a = Aufnahme(id: id, name: d["name"] as? String ?? "Möbel", wand: d["wand"] as? Bool ?? false) { [weak self] e in self?.aufnahme = nil; self?.rufe(e.merging(["art": "foto3d", "id": id]) { x, _ in x }) }
+        aufnahme = a; a.beginne(rechnen: d["rechnen"] as? Bool ?? false)
+    }
+
     /// Ablegen in „Dateien“, auch auf einen USB-C-Stick. Braucht kein Netz.
     private func sichern(_ name: String, _ text: String, _ fertig: @escaping (String?) -> Void) {
         let u = FileManager.default.temporaryDirectory.appendingPathComponent(name.replacingOccurrences(of: "/", with: "-"))
@@ -66,7 +77,7 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
 
     // MARK: Start der Oberfläche
 
-    func pruefeSensor() { lidar = Messung.geht }
+    @MainActor func pruefeSensor() { lidar = Messung.geht; Aufnahme.aufraeumen() }
     func lade() {
         protokoll = ["Raumscanner \(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? ""), \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(lidar ? "ja" : "nein")"]
         web?.load(URLRequest(url: URL(string: "raum://app/index.html" + (ProcessInfo.processInfo.arguments.contains("-beispiel") ? "?beispiel" : ""))!))

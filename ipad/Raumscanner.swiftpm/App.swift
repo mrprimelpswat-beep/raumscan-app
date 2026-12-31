@@ -12,7 +12,8 @@ struct Wurzel: View {
         ZStack {
             if bruecke.kamera { Kamerabild(messung: bruecke.messung).ignoresSafeArea() }
             if schritt > 2 { Oberflaeche(bruecke: bruecke).ignoresSafeArea() }
-            if !bruecke.bereit { Start(bruecke: bruecke, schritt: schritt) }
+            if let a = bruecke.aufnahme { Aufnahmeseite(a: a).transition(.opacity) }
+            if !bruecke.bereit, bruecke.aufnahme == nil { Start(bruecke: bruecke, schritt: schritt) }
         }
         .task {
             try? await Task.sleep(nanoseconds: 300_000_000); schritt = 2
