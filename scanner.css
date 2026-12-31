@@ -44,3 +44,5 @@ svg.plan { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-se
 .oben b { background: #101614e0; border-radius: 12px; padding: 12px 14px; font-size: 17px; font-weight: 600; } .oben span:not(:empty) { background: #fdf3dc; color: #6b4600; border-radius: 12px; padding: 10px 14px; }
 #ar button { background: #101614e0; border-color: #ffffff40; color: #fff; } #ar button.haupt { background: #1f6f5c; border-color: #57e0b4; min-height: 68px; font-size: 19px; } #ar button[aria-pressed=true] { background: #57e0b4; color: #0c1a16; border-color: #57e0b4; font-weight: 600; }
 .reihe { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 8px; } #ar .reihe button { padding: 0 6px; } .wahl { display: flex; flex-wrap: wrap; gap: 8px; } .wahl:empty { display: none; }
+.fotos { display: flex; gap: 8px; overflow-x: auto; } .fotos button { padding: 0; flex: none; overflow: hidden; } .fotos img { display: block; height: 96px; }
+#ar button#ar-haupt:not(.haupt) { min-height: 56px; }
