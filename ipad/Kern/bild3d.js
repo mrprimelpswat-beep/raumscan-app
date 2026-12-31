@@ -26,7 +26,7 @@ const HOLZ = [.74, .57, .4], HELL = [.9, .89, .86], GRAU = [.47, .52, .54], STOF
 export function quader(art, b, t, h) {
   const X = b / 2, Y = t / 2, q = (x0, x1, y0, y1, z0, z1, f) => [x0, x1, y0, y1, z0, z1, f], beine = (z, f, d = .05) => [[-X, -Y], [X - d, -Y], [-X, Y - d], [X - d, Y - d]].map(([x, y]) => q(x, x + d, y, y + d, 0, z, f));
   switch (art) {
-    case "Bett": { const quer = b > t, k = .42, L = [q(-X, X, -Y, Y, .05, h * .55, HOLZ), q(-X + .03, X - .03, -Y + .03, Y - .03, h * .55, h, HELL)]; return [...L, ...(quer ? [q(-X + .05, X - k - .1, -Y + .02, Y - .02, h - .02, h + .05, STOFF), q(X - k - .04, X - .06, -Y + .1, Y - .1, h, h + .1, [.97, .97, .96])] : [q(-X + .02, X - .02, -Y + .05, Y - k - .1, h - .02, h + .05, STOFF), q(-X + .1, X - .1, Y - k - .04, Y - .06, h, h + .1, [.97, .97, .96])])]; }
+    case "Bett": { const quer = b > t, k = .42, L = [q(-X, X, -Y, Y, .05, h * .55, HOLZ), q(-X + .03, X - .03, -Y + .03, Y - .03, h * .55, h, HELL)]; return [...L, ...(quer ? [q(-X + .05, X - k - .1, -Y + .02, Y - .02, h, h + .05, STOFF), q(X - k - .04, X - .06, -Y + .1, Y - .1, h, h + .1, [.97, .97, .96])] : [q(-X + .02, X - .02, -Y + .05, Y - k - .1, h, h + .05, STOFF), q(-X + .1, X - .1, Y - k - .04, Y - .06, h, h + .1, [.97, .97, .96])])]; }
     case "Tisch": case "Schreibtisch": case "Waschtisch": return [q(-X, X, -Y, Y, h - .04, h, HOLZ), ...beine(h - .04, GRAU)];
     case "Stuhl": return [q(-X, X, -Y, Y, h * .42, h * .48, STOFF), q(-X, X, Y - .06, Y, h * .48, h, STOFF), ...beine(h * .42, GRAU, .04)];
     case "Sofa": case "Sessel": return [q(-X, X, -Y, Y, .06, h * .5, STOFF), q(-X, X, Y - .22, Y, h * .5, h, STOFF), q(-X, -X + .16, -Y, Y - .22, h * .5, h * .72, STOFF), q(X - .16, X, -Y, Y - .22, h * .5, h * .72, STOFF)];
