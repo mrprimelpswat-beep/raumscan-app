@@ -32,7 +32,7 @@ function loese(n, zeilen) { // kleinste Quadrate über Normalgleichungen; zeilen
 /** Punkte entzerren: Drift verteilen, rechtwinklig ausrichten, gemessene Maße exakt einhalten, Räume aneinander anpassen. */
 export function entzerre(scan) {
   const drift = (q) => (scan.runde?.weg ? [q[0] - (scan.runde.dx * Math.min(q[2] ?? 0, scan.runde.weg)) / scan.runde.weg, q[1] - (scan.runde.dy * Math.min(q[2] ?? 0, scan.runde.weg)) / scan.runde.weg] : [q[0], q[1]]);
-  const R = (scan.raeume ?? []).filter((r) => r.p?.length > 2).map(ordne).map((r) => ({ name: r.name || "Raum", h: r.h || 2.5, mess: r.mess ?? {}, p: r.p.map(drift), oeff: (r.oeff ?? []).map((o) => ({ ...o, a: drift(o.a), b: drift(o.b) })), moebel: (r.moebel ?? []).map((m) => ({ ...m, a: drift(m.a), b: drift(m.b), c: m.c && drift(m.c) })) }));
+  const R = (scan.raeume ?? []).filter((r) => r.p?.length > 2).map(ordne).map((r) => ({ lidar: !!r.lidar, name: r.name || "Raum", h: r.h || 2.5, mess: r.mess ?? {}, p: r.p.map(drift), oeff: (r.oeff ?? []).map((o) => ({ ...o, a: drift(o.a), b: drift(o.b) })), moebel: (r.moebel ?? []).map((m) => ({ ...m, a: drift(m.a), b: drift(m.b), c: m.c && drift(m.c) })) }));
   if (!R.length) return [];
   const viertel = (w) => w - Math.round(w / (Math.PI / 2)) * (Math.PI / 2), alle = R.flatMap((r) => r.p.map((_, i) => { const e = kante(r.p, i); return [Math.atan2(e.r[1], e.r[0]), e.l]; }));
   const nahe = (w) => alle.filter(([v]) => Math.abs(viertel(v - w)) < .14), stimmen = (w) => nahe(w).reduce((s, [v, l]) => s + l * (1 - Math.abs(viertel(v - w))), 0);
@@ -44,14 +44,14 @@ export function entzerre(scan) {
   // Unbekannte: x und y je Ecke; senkrechte Wände teilen sich x, waagerechte y
   const nr = []; R.forEach((r, ri) => r.p.forEach((_, i) => nr.push([ri, i]))); const N = nr.length, von = new Map(nr.map(([a, b], i) => [a + "/" + b, i])), eltern = Array.from({ length: 2 * N }, (_, i) => i);
   const kopf = (i) => { while (eltern[i] !== i) i = eltern[i]; return i; };
-  R.forEach((r, ri) => { r.art = r.p.map((_, i) => { const e = kante(r.p, i), a = viertel(Math.atan2(e.r[1], e.r[0])), j = (i + 1) % r.p.length; if (Math.abs(a) > .14) return "s"; const q = Math.abs(e.r[0]) < .5 ? 0 : 1; eltern[kopf(2 * von.get(ri + "/" + i) + q)] = kopf(2 * von.get(ri + "/" + j) + q); return q ? "y" : "x"; }); });
+  R.forEach((r, ri) => { r.art = r.p.map((_, i) => { const e = kante(r.p, i), a = viertel(Math.atan2(e.r[1], e.r[0])), j = (i + 1) % r.p.length; if (Math.abs(a) > (r.lidar ? Math.max(.012, .02 / e.l) : .14)) return "s"; const q = Math.abs(e.r[0]) < .5 ? 0 : 1; eltern[kopf(2 * von.get(ri + "/" + i) + q)] = kopf(2 * von.get(ri + "/" + j) + q); return q ? "y" : "x"; }); });
   const stelle = new Map(); for (let i = 0; i < 2 * N; i++) if (kopf(i) === i) stelle.set(i, stelle.size);
   const v = (ri, i, q) => stelle.get(kopf(2 * von.get(ri + "/" + i) + q)), zeilen = [];
   R.forEach((r, ri) => r.p.forEach((q, i) => {
-    zeilen.push([[[v(ri, i, 0), 1]], q[0], .03], [[[v(ri, i, 1), 1]], q[1], .03]);
-    const m = r.mess[i], j = (i + 1) % r.p.length; if (!(m > 0)) return;
-    const e = kante(r.p, i), t = r.art[i] === "x" ? [[1, Math.sign(e.r[1])]] : r.art[i] === "y" ? [[0, Math.sign(e.r[0])]] : [[0, e.r[0]], [1, e.r[1]]];
-    zeilen.push([t.flatMap(([a, f]) => [[v(ri, j, a), f], [v(ri, i, a), -f]]), m, .0005]);
+    const genau = r.lidar ? .008 : .03; zeilen.push([[[v(ri, i, 0), 1]], q[0], genau], [[[v(ri, i, 1), 1]], q[1], genau]);
+    const j = (i + 1) % r.p.length, e = kante(r.p, i), m = r.mess[i] || (r.lidar && e.l); if (!(m > 0)) return;
+    const t = r.art[i] === "x" ? [[1, Math.sign(e.r[1])]] : r.art[i] === "y" ? [[0, Math.sign(e.r[0])]] : [[0, e.r[0]], [1, e.r[1]]];
+    zeilen.push([t.flatMap(([a, f]) => [[v(ri, j, a), f], [v(ri, i, a), -f]]), m, r.mess[i] ? .0005 : .003]);
   }));
   const setze = (x) => R.forEach((r, ri) => { r.p = r.p.map((_, i) => [x[v(ri, i, 0)], x[v(ri, i, 1)]]); });
   setze(loese(stelle.size, zeilen));
@@ -59,7 +59,7 @@ export function entzerre(scan) {
   const extra = [];
   R.forEach((r, ri) => r.p.forEach((_, i) => { if (r.art[i] === "s") return; const e = kante(r.p, i), q = r.art[i] === "x" ? 0 : 1;
     R.forEach((t, ti) => { if (ti > ri) t.p.forEach((_, j) => { if (t.art[j] !== r.art[i]) return; const f = kante(t.p, j), ab = punkt(minus(f.a, e.a), e.n), [u, o] = spanne(e, f), sinn = Math.sign(e.n[q]);
-      if (punkt(e.n, f.n) < 0 && ab > .03 && ab < .6 && o - u > .3) { const fest = scan.waende?.[ri + "-" + ti], d = fest || naechst(ab, STAERKEN, .06); if (d) extra.push([[[v(ti, j, q), sinn], [v(ri, i, q), -sinn]], d, fest ? .0005 : .004]); }
+      if (punkt(e.n, f.n) < 0 && ab > .03 && ab < .6 && o - u > .3) { const fest = scan.waende?.[ri + "-" + ti], d = fest || naechst(ab, STAERKEN, r.lidar && t.lidar ? .02 : .06); if (d) extra.push([[[v(ti, j, q), sinn], [v(ri, i, q), -sinn]], d, fest ? .0005 : .004]); }
       else if (punkt(e.n, f.n) > 0 && Math.abs(ab) < .07 && u - o < .7) extra.push([[[v(ti, j, q), 1], [v(ri, i, q), -1]], 0, .004]); }); }); }));
   if (extra.length) setze(loese(stelle.size, [...zeilen, ...extra]));
   for (const r of R) for (const o of r.oeff) { // Öffnungen auf die korrigierte Wand übertragen
@@ -119,10 +119,25 @@ function umriss(raeume, d) { // Räume um die Außenwandstärke vergrößern und
   return { p, teile: ringe.filter((r) => inhalt(r) > 0).length };
 }
 
+/** Kleine Vorsprünge (Schacht, Pfeiler) werden eigene kurze Wandstücke, flache Nischen verschwinden in der Wand. Sonst bekäme die Außenwand Knicke, die kürzer sind als sie dick ist; Revit lehnt das ab. */
+function vereinfache(r, D, hinweise) {
+  const stuecke = [], G = Math.max(.6, D * 1.5); let weiter = true;
+  while (weiter && r.p.length > 4) { weiter = false; const n = r.p.length, bogen = (i) => kreuz(kante(r.p, (i + n - 1) % n).r, kante(r.p, i % n).r), frei = (...K) => K.every((k) => !r.oeff.some((o) => o.k === k % n));
+    // weg: Ecken, die entfallen; neu: Ersatzecke; wandNeu: alte Wand → [neue Wand, Verschiebung entlang der Wand]
+    const ersetze = (i, zahl, ecke) => { const alt = r.p, P = [], K = new Map(); for (let k = 0; k < n; k++) { const q = (i + zahl + k) % n; if (k < n - zahl) { K.set(q, P.length); P.push(alt[q]); } } if (ecke) P.push(ecke); const vor = (i + n - 1) % n, neuVor = P.length - (ecke ? 2 : 1), mess = {}; for (const [k, m] of Object.entries(r.mess)) if (K.has(+k) && +k !== vor && +k !== (i + zahl - 1) % n) mess[K.get(+k)] = m;
+      r.oeff = r.oeff.map((o) => { const e = kante(alt, o.k), m = [e.a[0] + e.r[0] * o.mitte, e.a[1] + e.r[1] * o.mitte], k = o.k === (i + zahl - 1) % n ? P.length - 1 : o.k === vor ? neuVor : K.get(o.k), f = kante(P, k); return { ...o, k, mitte: punkt(minus(m, f.a), f.r) }; }); r.p = P; r.mess = mess; weiter = true; };
+    for (let i = 0; i < n && !weiter; i++) { const a = kante(r.p, i), b = kante(r.p, (i + 1) % n), c = kante(r.p, (i + 2) % n);
+      if (a.l < G && b.l < G && Math.min(a.l, b.l) < D && bogen(i) > .9 && bogen(i + 1) < -.9 && bogen(i + 2) > .9 && frei(i, i + 1)) { // Vorsprung in der Ecke: drei Ecken werden eine
+        const q = [a.a[0] + b.b[0] - a.b[0], a.a[1] + b.b[1] - a.b[1]], lang = a.l >= b.l; stuecke.push(lang ? [a.a[0] + b.r[0] * b.l / 2, a.a[1] + b.r[1] * b.l / 2, a.b[0] + b.r[0] * b.l / 2, a.b[1] + b.r[1] * b.l / 2, b.l] : [a.b[0] - a.r[0] * a.l / 2, a.b[1] - a.r[1] * a.l / 2, b.b[0] - a.r[0] * a.l / 2, b.b[1] - a.r[1] * a.l / 2, a.l]); ersetze(i, 3, q);
+      } else if (a.l < D && Math.abs(a.l - c.l) < .06 && b.l < 1.5 && punkt(a.r, c.r) < -.98 && Math.abs(bogen(i)) > .9 && bogen(i) * bogen(i + 1) < 0 && bogen(i) * bogen(i + 3) > 0 && frei(i, i + 1, i + 2) && n > 7) { // Pfeiler oder flache Nische mitten in der Wand: vier Ecken fallen weg
+        if (bogen(i) > 0) { const t = (a.l + c.l) / 2, w = [b.a[0] - a.r[0] * t / 2, b.a[1] - a.r[1] * t / 2, b.b[0] - a.r[0] * t / 2, b.b[1] - a.r[1] * t / 2, t]; stuecke.push(t > b.l ? [(a.a[0] + c.b[0]) / 2, (a.a[1] + c.b[1]) / 2, (b.a[0] + b.b[0]) / 2, (b.a[1] + b.b[1]) / 2, b.l] : w); } else hinweise.push(`${r.name}: Eine Nische (${Math.round(b.l * 100)} cm breit, ${Math.round(a.l * 100)} cm tief) ist im Plan nicht gezeichnet.`); ersetze(i, 4, null); } } }
+  return stuecke;
+}
 /** Aus dem Scan den Plan für Zeichenbrett und Revit machen. */
 export function planAus(scan) {
   const R = entzerre(scan), hinweise = [], D = scan.aussen > 0 ? scan.aussen : .365;
   if (!R.length) return null;
+  const klein = R.flatMap((r) => vereinfache(r, D, hinweise));
   const { p: kontur, teile } = umriss(R, D), innen = [], zwischen = [], deckt = new Map();
   if (teile > 1) hinweise.push("Einige Räume hängen nicht zusammen. Fehlt ein Flur dazwischen?");
   const decke = (k, u, o) => (deckt.get(k) ?? deckt.set(k, []).get(k)).push([u, o]);
@@ -142,6 +157,7 @@ export function planAus(scan) {
     const grob = Object.keys(scan.waende ?? {}).length ? 1 : 3.4; if (Math.max(...y) > .03 * Math.min(grob, 1.7) || Math.abs(a[4] - b[4]) > .02 * grob || Math.min(...x) > l + .45 || Math.max(...x) < -.45) continue;
     const u = Math.min(0, ...x), o = Math.max(l, ...x); innen[i] = [a[0] + r[0] * u, a[1] + r[1] * u, a[0] + r[0] * o, a[1] + r[1] * o, (a[4] + b[4]) / 2]; innen.splice(j, 1); i = -1; break;
   }
+  innen.push(...klein);
   const x0 = Math.min(...kontur.map((q) => q[0])), y0 = Math.min(...kontur.map((q) => q[1])), z = (v) => Math.round(v * 1e3) / 1e3, tueren = [], fenster = [];
   for (const r of R) for (const o of r.oeff) {
     const e = kante(r.p, o.k), m = [e.a[0] + e.r[0] * o.mitte, e.a[1] + e.r[1] * o.mitte]; let id = null, t = 0;
@@ -153,7 +169,8 @@ export function planAus(scan) {
     L.push(o.art === "tuer" ? [id, z(t), z(o.breite), "li"] : [id, z(t), z(o.breite), z(o.bruestung ?? .9), z(o.hoch ?? 1.26)]);
   }
   const ohne = R.filter((r) => r.p.length === 4 ? !((r.mess[0] || r.mess[2]) && (r.mess[1] || r.mess[3])) : !Object.keys(r.mess).length).map((r) => r.name);
-  if (ohne.length) hinweise.push(`Ohne Kontrollmaß, einige Zentimeter ungenau: ${ohne.join(", ")}.`);
+  const grob = ohne.filter((n) => !R.find((r) => r.name === n).lidar), fein = ohne.filter((n) => !grob.includes(n) && !Object.keys(R.find((r) => r.name === n).mess).length); if (grob.length) hinweise.push(`Ohne Kontrollmaß, einige Zentimeter ungenau: ${grob.join(", ")}.`); if (fein.length) hinweise.push(`Kein Kontrollmaß: ${fein.join(", ")}. Miss eine Wand nach, dann ist auch der Maßstab sicher.`);
+  for (const r of R) if (r.lidar) { const w = r.art.map((a, i) => (a === "s" && r.p.length === r.art.length && laenge(r.p, i) > .5 ? i + 1 : 0)).filter(Boolean); if (w.length) hinweise.push(`${r.name}: Wand ${w.join(", ")} ${w.length > 1 ? "stehen" : "steht"} nicht rechtwinklig. So ist es gezeichnet.`); }
   const mitte = (p) => { let best = [p[0][0], p[0][1], -1]; const X = p.map((q) => q[0]), Y = p.map((q) => q[1]), a = Math.min(...X), b = Math.max(...X), c = Math.min(...Y), d = Math.max(...Y); // Punkt mit größtem Wandabstand
     for (let i = 1; i < 20; i++) for (let j = 1; j < 20; j++) { const q = [a + ((b - a) * i) / 20, c + ((d - c) * j) / 20]; let in_ = false, w = 1e9; p.forEach((_, k) => { const e = kante(p, k), v = minus(q, e.a), u = Math.min(Math.max(punkt(v, e.r), 0), e.l); w = Math.min(w, Math.hypot(v[0] - e.r[0] * u, v[1] - e.r[1] * u)); if (e.a[1] > q[1] !== e.b[1] > q[1] && q[0] < ((e.b[0] - e.a[0]) * (q[1] - e.a[1])) / (e.b[1] - e.a[1]) + e.a[0]) in_ = !in_; }); if (in_ && w > best[2] + 1e-6) best = [...q, w]; } return best; };
   const hoehen = R.map((r) => r.h), h = Math.max(...hoehen);

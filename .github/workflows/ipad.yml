@@ -19,7 +19,14 @@ jobs:
           cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/s CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|BUILD" | sort -u
           I=$(xcrun simctl list devices available | grep "iPad Pro 11" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl boot $I; xcrun simctl bootstatus $I > /dev/null
           A=$(find /tmp/s/Build/Products -name "*.app" | head -1); xcrun simctl install $I "$A"; xcrun simctl launch $I "$(defaults read "$A/Info.plist" CFBundleIdentifier)"; sleep 15; mkdir -p /tmp/bilder; xcrun simctl io $I screenshot /tmp/bilder/hell.png; xcrun simctl ui $I appearance dark; sleep 3; xcrun simctl io $I screenshot /tmp/bilder/dunkel.png
-          xcrun simctl spawn $I log show --last 1m --predicate 'process == "Raumscanner" AND messageType == error' --style compact | tail -15
+          sleep 4; for f in ~/Library/Logs/DiagnosticReports/Raumscanner*.ips; do test -f "$f" && python3 - "$f" <<'P'
+          import json,sys
+          z=open(sys.argv[1]).read().split("\n",1);j=json.loads(z[1]);print("ABSTURZ",j.get("exception"),j.get("termination"),j.get("asi"));b=j["usedImages"]
+          for t in j["threads"]:
+              if t.get("triggered"):
+                  for f in t["frames"][:22]: print("  ABSTURZ",b[f["imageIndex"]].get("name"),f.get("symbol"),f.get("sourceFile"),f.get("sourceLine"))
+          P
+          done; ls ~/Library/Logs/DiagnosticReports | tail -5; xcrun simctl spawn $I launchctl list | grep -q de.raumscan.ipad && echo "LAEUFT" || { echo "LAEUFT NICHT"; exit 1; }
       - uses: actions/upload-artifact@v4
         if: always()
         with: { name: bilder, path: /tmp/bilder }

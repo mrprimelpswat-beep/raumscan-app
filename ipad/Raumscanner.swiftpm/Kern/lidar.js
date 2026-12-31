@@ -106,7 +106,7 @@ export function deckungsgleich(A, B) {
 /** Zwei Durchgänge vergleichen. gut nur, wenn jede Wand, die Höhe und jede Öffnung übereinstimmen. */
 export function vergleiche(A, B) {
   const d = deckungsgleich(A.p, B.p); if (!d) return { gut: false, form: false, zeilen: [], gruende: [A.p.length === B.p.length ? "Die Form des Raums weicht ab." : `Einmal ${A.p.length} Ecken, einmal ${B.p.length} Ecken.`] };
-  const n = A.p.length, zeilen = [], gruende = [], dazu = (name, a, b, tol, extra) => { const ab = Math.abs(a - b), gut = ab <= tol; zeilen.push({ name, a, b, ab, tol, gut, ...extra }); if (!gut) gruende.push(`${name}: ${Math.round(ab * 100 * 10) / 10} cm Unterschied.`.replace(".", ",")); };
+  const n = A.p.length, zeilen = [], gruende = [], dazu = (name, a, b, tol, extra) => { const ab = Math.abs(a - b), gut = ab <= tol; zeilen.push({ name, a, b, ab, tol, gut, ...extra }); if (!gut) gruende.push(`${name}: ${String(Math.round(ab * 1000) / 10).replace(".", ",")} cm Unterschied.`); };
   for (let i = 0; i < n; i++) { const a = kante(A.p, i).l, b = kante(B.p, (i + d.v) % n).l; dazu(`Wand ${i + 1}`, a, b, TOLERANZ.laenge(a), { wand: i }); }
   const stufen = []; for (let i = 0; i < n; i++) { const a = A.waende[i].versatz, b = B.waende[(i + d.v) % n].versatz; if (!a && !b) continue; if (a && b && Math.abs(a.d - b.d) < .015 && Math.abs(a.u - b.u) < .25) stufen.push({ wand: i, u: (a.u + b.u) / 2, d: (a.d + b.d) / 2 }); else gruende.push(`Wand ${i + 1} springt nur in einem Durchgang um ${Math.round(Math.abs((a ?? b).d) * 1000) / 10} cm.`.replace(/(\d)\.(\d)/, "$1,$2")); }
   if (A.h && B.h) dazu("Raumhöhe", A.h, B.h, TOLERANZ.hoehe, { hoehe: true }); const frei = new Set(B.oeff.map((_, k) => k)), paare = [];

@@ -1,1 +1,8 @@
-<!doctype html><meta charset=utf-8><body style="background:#fff;font:40px system-ui"><p id=a>lädt</p><script type=module>import {TOLERANZ} from "./lidar.js";document.getElementById("a").textContent="Module gehen "+typeof TOLERANZ+" "+JSON.stringify(await webkit.messageHandlers.geraet.postMessage({art:"geraet"}))</script>
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no"><title>Raumscanner</title>
+<link rel="stylesheet" href="app.css">
+</head>
+<body><div id="app"></div><div id="kurz" role="status" aria-live="polite"></div><script type="module" src="app.js"></script></body>
+</html>
