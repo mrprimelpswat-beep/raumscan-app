@@ -27,7 +27,7 @@ export function lesen(roh) {
   for (const r of roh.raeume ?? []) if (r?.length > 2) p.raeume.push([String(r[0]), z(r[1], 0), z(r[2], 0)]);
   for (const f of roh.frage ?? []) if (f?.length > 1) p.frage.push([z(f[0], 0), z(f[1], 0), String(f[2] ?? "?")]);
   if (Array.isArray(roh.tragend)) p.tragend = roh.tragend.filter(gibt);
-  const mo = (roh.moebel ?? []).filter((m) => m?.length > 4 && m[3] > 0 && m[4] > 0).map((m) => [String(m[0]), z(m[1], 0), z(m[2], 0), z(m[3], 1), z(m[4], .6), z(m[5], 0)]);
+  const mo = (roh.moebel ?? []).filter((m) => m?.length > 4 && m[3] > 0 && m[4] > 0).map((m) => [String(m[0]), z(m[1], 0), z(m[2], 0), z(m[3], 1), z(m[4], .6), z(m[5], 0), ...(m[6] > 0 || m[7] ? [z(m[6], 0)] : []), ...(m[7] ? [String(m[7])] : [])]);
   if (mo.length) { p.moebel = mo; if (roh.moebelAus) p.moebelAus = true; }
   if (roh.dach?.form) p.dach = { form: roh.dach.form, neigung: Math.min(z(roh.dach.neigung, 35), 70), first: roh.dach.first === "y" ? "y" : "x" };
   if (roh.treppe?.length >= 4) p.treppe = [z(roh.treppe[0], 0), z(roh.treppe[1], 0), z(roh.treppe[2], 1), z(roh.treppe[3], 3), roh.treppe[4] || "n"];

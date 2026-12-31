@@ -32,7 +32,7 @@ function loese(n, zeilen) { // kleinste Quadrate über Normalgleichungen; zeilen
 /** Punkte entzerren: Drift verteilen, rechtwinklig ausrichten, gemessene Maße exakt einhalten, Räume aneinander anpassen. */
 export function entzerre(scan) {
   const drift = (q) => (scan.runde?.weg ? [q[0] - (scan.runde.dx * Math.min(q[2] ?? 0, scan.runde.weg)) / scan.runde.weg, q[1] - (scan.runde.dy * Math.min(q[2] ?? 0, scan.runde.weg)) / scan.runde.weg] : [q[0], q[1]]);
-  const R = (scan.raeume ?? []).filter((r) => r.p?.length > 2).map(ordne).map((r) => ({ lidar: !!r.lidar, name: r.name || "Raum", h: r.h || 2.5, mess: r.mess ?? {}, p: r.p.map(drift), oeff: (r.oeff ?? []).map((o) => ({ ...o, a: drift(o.a), b: drift(o.b) })), moebel: (r.moebel ?? []).map((m) => ({ ...m, a: drift(m.a), b: drift(m.b), c: m.c && drift(m.c) })) }));
+  const R = (scan.raeume ?? []).filter((r) => r.p?.length > 2).map(ordne).map((r) => ({ lidar: !!r.lidar, offen: r.offen, name: r.name || "Raum", h: r.h || 2.5, mess: r.mess ?? {}, p: r.p.map(drift), oeff: (r.oeff ?? []).map((o) => ({ ...o, a: drift(o.a), b: drift(o.b) })), moebel: (r.moebel ?? []).map((m) => ({ ...m, a: drift(m.a), b: drift(m.b), c: m.c && drift(m.c) })) }));
   if (!R.length) return [];
   const viertel = (w) => w - Math.round(w / (Math.PI / 2)) * (Math.PI / 2), alle = R.flatMap((r) => r.p.map((_, i) => { const e = kante(r.p, i); return [Math.atan2(e.r[1], e.r[0]), e.l]; }));
   const nahe = (w) => alle.filter(([v]) => Math.abs(viertel(v - w)) < .14), stimmen = (w) => nahe(w).reduce((s, [v, l]) => s + l * (1 - Math.abs(viertel(v - w))), 0);
@@ -78,12 +78,12 @@ function stelle_moebel(r, m) {
   let u = minus(b, a), l = Math.hypot(...u); if (l < .15) return null; u = [u[0] / l, u[1] / l];
   for (const w of r.p.map((_, i) => kante(r.p, i).r)) for (const v of [w, [-w[0], -w[1]], [w[1], -w[0]], [-w[1], w[0]]]) if (punkt(u, v) > .97) u = v; // bis 14° schief: an der Wand ausrichten
   l = Math.abs(punkt(minus(b, a), u)); const mi = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; let n = [-u[1], u[0]], t;
-  if (c) { t = punkt(minus(c, mi), n); if (t < 0) { u = [-u[0], -u[1]]; n = [-n[0], -n[1]]; t = -t; } const w = bisWand(r.p, mi, n); if (Math.abs(w - t) < .1) t = w; }
+  if (c) { t = punkt(minus(c, mi), n); if (t < 0) { u = [-u[0], -u[1]]; n = [-n[0], -n[1]]; t = -t; } const w = bisWand(r.p, mi, n); if (Math.abs(w - t) < .1) { if (!m.hm) t = w; else if (w < t + .02) { mi[0] += n[0] * (w - t); mi[1] += n[1] * (w - t); } } } // gemessene Möbel behalten ihr Maß und werden nur an die Wand gerückt
   else { const v = bisWand(r.p, mi, n), h = bisWand(r.p, mi, [-n[0], -n[1]]); if (h < v) { u = [-u[0], -u[1]]; n = [-n[0], -n[1]]; } t = Math.min(v, h); }
   if (!(t > .1 && t < 4)) return null;
   const q = [mi[0] + (n[0] * t) / 2, mi[1] + (n[1] * t) / 2];
-  for (const s of [1, -1]) { const v = [u[0] * s, u[1] * s], frei = bisWand(r.p, q, v) - l / 2; if (frei < .06 && frei > -.15) { q[0] += v[0] * frei; q[1] += v[1] * frei; } } // seitlich bündig
-  return { art: m.art, x: q[0], y: q[1], b: Math.round(l * 100) / 100, t: Math.round(t * 100) / 100, w: Math.round((Math.atan2(u[1], u[0]) * 1800) / Math.PI) / 10 };
+  for (const s of [1, -1]) { const v = [u[0] * s, u[1] * s], frei = bisWand(r.p, q, v) - l / 2; if (frei < (m.hm ? .02 : .06) && frei > -.15) { q[0] += v[0] * frei; q[1] += v[1] * frei; } } // seitlich bündig
+  return { art: m.art, x: q[0], y: q[1], b: Math.round(l * 100) / 100, t: Math.round(t * 100) / 100, w: Math.round((Math.atan2(u[1], u[0]) * 1800) / Math.PI) / 10, hm: m.hm, netz: m.netz };
 }
 function spanne(e, f) { const t = [f.a, f.b].map((q) => punkt(minus(q, e.a), e.r)); return [Math.max(0, Math.min(...t)), Math.min(e.l, Math.max(...t))]; }
 
@@ -139,6 +139,7 @@ export function planAus(scan) {
   if (!R.length) return null;
   const klein = R.flatMap((r) => vereinfache(r, D, hinweise));
   const { p: kontur, teile } = umriss(R, D), innen = [], zwischen = [], deckt = new Map();
+  for (const r of R) for (const t of r.offen ?? []) hinweise.push(`${r.name}: ${t}`);
   if (teile > 1) hinweise.push("Einige Räume hängen nicht zusammen. Fehlt ein Flur dazwischen?");
   const decke = (k, u, o) => (deckt.get(k) ?? deckt.set(k, []).get(k)).push([u, o]);
   R.forEach((r, ri) => r.p.forEach((_, i) => { const e = kante(r.p, i);
@@ -175,8 +176,8 @@ export function planAus(scan) {
     for (let i = 1; i < 20; i++) for (let j = 1; j < 20; j++) { const q = [a + ((b - a) * i) / 20, c + ((d - c) * j) / 20]; let in_ = false, w = 1e9; p.forEach((_, k) => { const e = kante(p, k), v = minus(q, e.a), u = Math.min(Math.max(punkt(v, e.r), 0), e.l); w = Math.min(w, Math.hypot(v[0] - e.r[0] * u, v[1] - e.r[1] * u)); if (e.a[1] > q[1] !== e.b[1] > q[1] && q[0] < ((e.b[0] - e.a[0]) * (q[1] - e.a[1])) / (e.b[1] - e.a[1]) + e.a[0]) in_ = !in_; }); if (in_ && w > best[2] + 1e-6) best = [...q, w]; } return best; };
   const hoehen = R.map((r) => r.h), h = Math.max(...hoehen);
   if (h - Math.min(...hoehen) > .05) hinweise.push("Die Räume sind verschieden hoch. Gebaut wird mit der größten Höhe.");
-  const moebel = R.flatMap((r) => r.moebel.map((m) => [m.art, z(m.x - x0), z(m.y - y0), m.b, m.t, m.w]));
-  return { hinweise: [...new Set(hinweise)], raeume: R, zwischen, plan: { ...(moebel.length && { moebel, moebelAus: scan.zeigen !== "moebel" }),
+  const netze = {}, moebel = R.flatMap((r, ri) => r.moebel.map((m, mi) => { const k = m.netz && (typeof m.netz === "string" ? m.netz : `${ri}-${mi}`); if (k) netze[k] = m.netz; return [m.art, z(m.x - x0), z(m.y - y0), m.b, m.t, m.w, ...(m.hm || k ? [m.hm ?? 0] : []), ...(k ? [k] : [])]; }));
+  return { hinweise: [...new Set(hinweise)], raeume: R, zwischen, netze, plan: { ...(moebel.length && { moebel, moebelAus: scan.zeigen !== "moebel" }),
     titel: scan.titel || "Bestand", h: z(h), aussen: { p: kontur.map((q) => [z(q[0] - x0), z(q[1] - y0)]), d: D },
     innen: innen.map((w) => [z(w[0] - x0), z(w[1] - y0), z(w[2] - x0), z(w[3] - y0), z(w[4])]), tueren, fenster, raeume: R.map((r) => { const m = mitte(r.p); return [r.name, z(m[0] - x0), z(m[1] - y0)]; }),
     tragend: [...kontur.map((_, i) => "a" + i), ...innen.flatMap((w, i) => (w[4] >= .17 ? ["i" + i] : []))] } };
