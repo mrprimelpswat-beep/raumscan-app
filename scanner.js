@@ -6,7 +6,7 @@ import { gekoppelt, einladung, koppeln, trennen, finde, verschicke, postweg } fr
 import { knipser, legeFoto, holeFoto, loescheFoto, leereFotos } from "./fotos.js";
 const $ = (id) => document.getElementById(id), SPEICHER = "raumscan", NAMEN = ["Wohnen", "Küche", "Bad", "WC", "Flur", "Schlafen", "Kind", "Büro", "HWR", "Abstell"];
 const h = (n, w = {}, ...k) => { const e = document.createElement(n); for (const [a, v] of Object.entries(w)) a.startsWith("on") ? (e[a] = v) : v === true ? e.setAttribute(a, "") : v !== false && v != null && e.setAttribute(a, v); e.append(...k.flat().filter((x) => x != null && x !== false)); return e; };
-const STAND = "5.6", leer = () => ({ art: "raumscan", v: 1, stand: STAND, titel: "", aussen: .365, waende: {}, raeume: [], runde: null, weg: 0, zeit: new Date().toISOString() });
+const STAND = "5.7", leer = () => ({ art: "raumscan", v: 1, stand: STAND, titel: "", aussen: .365, waende: {}, raeume: [], runde: null, weg: 0, zeit: new Date().toISOString() });
 let scan; try { scan = JSON.parse(localStorage[SPEICHER]); } catch { scan = null; } if (scan?.art !== "raumscan") scan = leer();
 const sichern = () => { try { localStorage[SPEICHER] = JSON.stringify(scan); } catch {} }, m2 = (v) => v.toFixed(2).replace(".", ",");
 const zahl = (t) => { const v = parseFloat(String(t).replace(",", ".")); return v > 0 ? (v >= 20 ? v / 100 : v) : null; }; // 414,5 gilt als cm
