@@ -12,7 +12,7 @@ jobs:
       - uses: actions/checkout@v4
       - name: Für das iPad übersetzen
         run: |
-          python3 ipad/packen.py && git diff --exit-code --stat -- ipad/Raumscanner.swiftpm/Kern.swift
+          python3 ipad/packen.py --pruefe
           sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
           cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -destination 'generic/platform=iOS' -derivedDataPath /tmp/d CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|warning: |BUILD" | sort -u | head -60; test "${PIPESTATUS[0]}" = 0
       - name: Im Simulator starten
