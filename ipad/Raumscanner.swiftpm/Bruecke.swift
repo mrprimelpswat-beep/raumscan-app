@@ -6,7 +6,8 @@ import WebKit
 final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply, WKURLSchemeHandler, WKUIDelegate, WKNavigationDelegate {
     let messung = Messung(), post = Post()
     weak var web: WKWebView?
-    @Published private(set) var bereit = false, kamera = false
+    @Published private(set) var bereit = false
+    @Published private(set) var kamera = false
     private var lidar = false
     private(set) var protokoll: [String] = []
     private var datei: ((String?) -> Void)?
