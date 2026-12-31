@@ -1,11 +1,12 @@
-// Raumscanner fürs Handy: Raum schwenken oder Ecken antippen, nachmessen, an den PC schicken. Die Seite selbst überträgt nichts ins Internet.
+// Raumscanner fürs Handy: Raum schwenken oder Ecken antippen, nachmessen, direkt an den eigenen PC schicken. Ins Internet überträgt die Seite nichts.
 import { planAus, ordne, laenge, inhalt, bisWand, MOEBEL } from "./scan.js";
 import { zeichne, lesen } from "./plan.js";
 import { Raumbild } from "./erkennen.js";
+import { gekoppelt, einladung, koppeln, trennen, finde, verschicke, postweg } from "./senden.js";
 import { knipser, legeFoto, holeFoto, loescheFoto, leereFotos } from "./fotos.js";
 const $ = (id) => document.getElementById(id), SPEICHER = "raumscan", NAMEN = ["Wohnen", "Küche", "Bad", "WC", "Flur", "Schlafen", "Kind", "Büro", "HWR", "Abstell"];
 const h = (n, w = {}, ...k) => { const e = document.createElement(n); for (const [a, v] of Object.entries(w)) a.startsWith("on") ? (e[a] = v) : v === true ? e.setAttribute(a, "") : v !== false && v != null && e.setAttribute(a, v); e.append(...k.flat().filter((x) => x != null && x !== false)); return e; };
-const STAND = "5.5", leer = () => ({ art: "raumscan", v: 1, stand: STAND, titel: "", aussen: .365, waende: {}, raeume: [], runde: null, weg: 0, zeit: new Date().toISOString() });
+const STAND = "5.6", leer = () => ({ art: "raumscan", v: 1, stand: STAND, titel: "", aussen: .365, waende: {}, raeume: [], runde: null, weg: 0, zeit: new Date().toISOString() });
 let scan; try { scan = JSON.parse(localStorage[SPEICHER]); } catch { scan = null; } if (scan?.art !== "raumscan") scan = leer();
 const sichern = () => { try { localStorage[SPEICHER] = JSON.stringify(scan); } catch {} }, m2 = (v) => v.toFixed(2).replace(".", ",");
 const zahl = (t) => { const v = parseFloat(String(t).replace(",", ".")); return v > 0 ? (v >= 20 ? v / 100 : v) : null; }; // 414,5 gilt als cm
@@ -24,12 +25,13 @@ async function start() {
   seite(h("h1", {}, "Raumscanner"),
     h("p", {}, "Schwenk das Handy einmal durch jeden Raum. Wände, Ecken und Decke werden dabei von selbst erkannt. Miss danach ein paar Längen nach, dann geht der Grundriss an den Revit-Assistenten."),
     !geht && h("div", { class: "hinweis" }, "Dieses Gerät oder dieser Browser kann nicht scannen. Öffne die Seite in Chrome auf dem Pixel. Fehlt „Google Play-Dienste für AR“, installiere sie im Play Store."),
-    h("div", { class: "stapel" }, n > 0 && h("button", { class: "haupt", onclick: pruefen }, n === 1 ? "Scan mit 1 Raum öffnen" : `Scan mit ${n} Räumen öffnen`),
+    antwortKarte(), h("div", { class: "stapel" }, n > 0 && h("button", { class: "haupt", onclick: pruefen }, n === 1 ? "Scan mit 1 Raum öffnen" : `Scan mit ${n} Räumen öffnen`),
       h("button", { class: n ? "" : "haupt", disabled: !geht, onclick: () => { if (n && !confirm("Der gespeicherte Scan wird gelöscht. Neu anfangen?")) return; leereFotos().catch(() => {}); scan = leer(); localStorage[KI] ? kamera() : kiWahl(() => { start(); kamera(); }); } }, "Neuen Scan starten"),
       !n && h("button", { onclick: beispiel }, "Beispiel ansehen")),
-    h("section", { class: "stapel" }, h("h2", {}, "So wird es genau"), h("ol", {}, ["Licht an, Vorhänge auf. Kahle weiße Wände sind für die Kamera schwer, viel Licht hilft.", "Stell dich in die Raummitte und geh beim Schwenken ein, zwei Schritte mit. Nur aus der Bewegung kann das Handy Entfernungen ableiten.", "Schwenk erst oben entlang, wo Wand und Decke sich treffen. Dort stören keine Möbel. Danach einmal tiefer für Türen, Fenster und Möbel.", "Liegt eine Ecke daneben, tippe auf „Ecke berichtigen“ und setz sie neu.", "Scanne alle Räume in einem Durchgang.", "Miss danach je Raum Breite und Länge und je Wandstärke einmal am Türrahmen nach."].map((t) => h("li", {}, t)))),
+    h("section", { class: "stapel" }, h("h2", {}, "So wird es genau"), h("ol", {}, ["Licht an, Vorhänge auf. Kahle weiße Wände sind für die Kamera schwer, viel Licht hilft.", ki() ? "Schwenk an einer Stelle zwei Runden, geh dann ein, zwei große Schritte durch den Raum und schwenk noch einmal. Aus den zwei Blickwinkeln rechnet der PC die Maße." : "Stell dich in die Raummitte und geh beim Schwenken ein, zwei Schritte mit. Nur aus der Bewegung kann das Handy Entfernungen ableiten.", "Schwenk erst oben entlang, wo Wand und Decke sich treffen. Dort stören keine Möbel. Danach einmal tiefer für Türen, Fenster und Möbel.", "Liegt eine Ecke daneben, tippe auf „Ecke berichtigen“ und setz sie neu.", "Scanne alle Räume in einem Durchgang.", "Miss danach je Raum Breite und Länge und je Wandstärke einmal am Türrahmen nach."].map((t) => h("li", {}, t)))),
+    pcKarte(),
     h("section", { class: "raum" }, h("h2", {}, "KI-Hilfe"), h("p", {}, ki() ? "An: Beim Schwenken entstehen Fotos. Dein PC lässt sie von Claude auswerten." : localStorage[KI] ? "Aus: Es entstehen keine Fotos. Türen, Fenster und Möbel tippst du an." : "Du wirst vor dem ersten Scan gefragt."), h("button", { onclick: () => kiWahl(start) }, "Ändern")),
-    h("p", { class: "leise" }, "Kamera, Fotos und Scan bleiben auf deinem Handy. Erst „An den PC schicken“ gibt die Datei an die App weiter, die du auswählst. Stand " + STAND + "."));
+    h("p", { class: "leise" }, "Kamera, Fotos und Scan bleiben auf deinem Handy, bis du sie an deinen PC schickst. Das geht verschlüsselt im eigenen WLAN, nicht über das Internet. Stand " + STAND + "."));
 }
 function eingabe(titel, unter, wert, setze, soll, cm) { // cm: Wandstärken stehen immer in Zentimetern
   const warn = h("div", { class: "warn", role: "alert", hidden: true }), f = h("input", { type: "text", inputmode: "decimal", placeholder: cm ? "cm" : "messen", "aria-label": titel + " gemessen in " + (cm ? "Zentimetern" : "Metern"), value: wert ? String(+(cm ? wert * 100 : wert).toFixed(4)).replace(".", ",") : "" });
@@ -67,7 +69,7 @@ function pruefen() {
       ...(ergebnis?.zwischen ?? []).flatMap((z) => eingabe(`${z.von} / ${z.bis}`, `geschätzt ${String(Math.round(z.d * 200) / 2).replace(".", ",")} cm`, scan.waende[z.k], (v) => { v ? (scan.waende[z.k] = v) : delete scan.waende[z.k]; }, null, true).slice(0, 3)))),
     h("label", { class: "stapel" }, h("h2", {}, "Name des Scans"), h("input", { value: scan.titel, placeholder: "z. B. Bestand EG", onchange: (e) => { scan.titel = e.target.value.trim(); sichern(); } })),
     h("datalist", { id: "namen" }, NAMEN.map((n) => h("option", { value: n }))),
-    h("div", { class: "stapel" }, h("button", { class: "haupt", onclick: schicken }, "An den PC schicken"), h("p", { role: "status", id: "gesendet" }, "Wähle OneDrive und dort den Ordner „Revit-Skizzen“. Der Revit-Assistent zeigt den Scan dann auf der Startseite."), geht && h("button", { onclick: () => kamera(true) }, "Weitere Räume scannen"), h("button", { onclick: start }, "Zur Startseite")));
+    h("div", { class: "stapel" }, h("button", { class: "haupt", onclick: schicken }, gekoppelt() ? "An den PC schicken" : "Als Datei teilen"), h("p", { role: "status", id: "gesendet" }, gekoppelt() ? "Der Plan öffnet sich am PC von selbst." : "Bequemer geht es gekoppelt: am PC im Revit-Assistenten auf „Handy verbinden“ klicken und den QR-Code scannen."), gekoppelt() && h("button", { onclick: teilen }, "Als Datei teilen"), geht && h("button", { onclick: () => kamera(true) }, "Weitere Räume scannen"), h("button", { onclick: start }, "Zur Startseite")));
   scrollTo(0, 0);
 }
 function fotoreihe(r) {
@@ -75,11 +77,34 @@ function fotoreihe(r) {
   for (const f of r.fotos) holeFoto(f.id).then((b) => { if (!b) return; const k = h("button", { "aria-label": "Foto löschen", onclick: () => { if (!confirm("Dieses Foto löschen?")) return; r.fotos = r.fotos.filter((x) => x !== f); loescheFoto(f.id).catch(() => {}); sichern(); k.remove(); zahlen(); } }, h("img", { src: b, alt: "" })); reihe.append(k); }).catch(() => {});
   return h("div", { class: "stapel" }, titel, reihe);
 }
-async function schicken() {
-  const fotos = {}; for (const f of scan.raeume.flatMap((r) => r.fotos ?? [])) { const b = await holeFoto(f.id).catch(() => null); if (b) fotos[f.id] = b; }
-  sichern(); const name = `Raumscan_${(scan.titel || "Bestand").replace(/[^\wäöüÄÖÜß-]+/g, "-")}_${new Date().toISOString().slice(0, 16).replace("T", "_").replace(":", "")}.txt`, datei = new File([JSON.stringify({ ...scan, ...(Object.keys(fotos).length && { fotos }) })], name, { type: "text/plain" });
-  try { if (navigator.canShare?.({ files: [datei] })) { await navigator.share({ files: [datei], title: name }); $("gesendet").textContent = "Weitergegeben. Am PC den Revit-Assistenten öffnen."; return; } } catch (e) { if (e.name === "AbortError") return; }
-  const a = h("a", { href: URL.createObjectURL(datei), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); $("gesendet").textContent = `Als ${name} in „Downloads“ gespeichert. Leg die Datei in OneDrive in den Ordner „Revit-Skizzen“.`;
+async function paket() {
+  const fotos = {}; for (const f of scan.raeume.flatMap((r) => r.fotos ?? [])) { const b = await holeFoto(f.id).catch(() => null); if (b) fotos[f.id] = b; } sichern();
+  return { name: `Raumscan_${(scan.titel || "Bestand").replace(/[^\wäöüÄÖÜß-]+/g, "-")}_${new Date().toISOString().slice(0, 16).replace("T", "_").replace(":", "")}.txt`, text: JSON.stringify({ ...scan, ...(Object.keys(fotos).length && { fotos }) }) };
+}
+async function schicken(e) {
+  if (!gekoppelt()) return teilen(); const k = e?.target; if (k) k.disabled = true; $("gesendet").textContent = "Wird verschlüsselt …";
+  try { await verschicke(await paket()); } catch { $("gesendet").textContent = "Der Scan ließ sich nicht verpacken. Ist der Speicher voll? Nimm „Als Datei teilen“."; } if (k) k.disabled = false;
+}
+async function teilen() {
+  const { name, text } = await paket(), datei = new File([text], name, { type: "text/plain" });
+  try { if (navigator.canShare?.({ files: [datei] })) { await navigator.share({ files: [datei], title: name }); $("gesendet").textContent = "Weitergegeben. Am PC die Datei in das Fenster des Revit-Assistenten ziehen."; return; } } catch (e) { if (e.name === "AbortError") return; }
+  const a = h("a", { href: URL.createObjectURL(datei), download: name }); a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 5000); $("gesendet").textContent = `Als ${name} in „Downloads“ gespeichert. Zieh die Datei am PC in das Fenster des Revit-Assistenten.`;
+}
+// ---------------------------------------------------------------- Verbindung zum PC
+const ANTWORT = "raumscan-antwort"; let postText = "";
+const pcKarte = () => h("section", { class: "raum" }, h("h2", {}, "Dein PC"), ...(gekoppelt() ? [h("p", { id: "pc-stand", role: "status" }, postText || "Gekoppelt. Scans gehen direkt an den Revit-Assistenten."), h("div", { class: "zwei" }, h("button", { onclick: pcPruefen }, "Verbindung prüfen"), h("button", { onclick: () => { if (confirm("Die Verbindung zum PC löschen? Zum Verbinden brauchst du dann wieder den QR-Code.")) { trennen(); start(); } } }, "Trennen"))] : [h("p", {}, "Noch nicht gekoppelt. Klick am PC im Revit-Assistenten auf „Handy verbinden“ und halte die Kamera-App auf den QR-Code. Danach gehen Scans direkt an den PC.")]));
+async function pcPruefen() { const p = $("pc-stand"); p.textContent = "Suche den PC …"; try { await finde(); p.textContent = "Der PC antwortet. Alles bereit."; } catch (e) { p.textContent = e.message; } }
+function antwortKarte() { // was der PC auf den Fotos erkannt hat
+  let a = null; try { a = JSON.parse(localStorage[ANTWORT]); } catch {} if (!a) return null; const plan = a.plan && lesen(a.plan);
+  return h("section", { class: "raum", id: "antwort" }, h("h2", {}, a.fehler ? "Der PC konnte den Scan nicht öffnen" : "Vom PC erkannt"), plan && h("div", { class: "plan" }, zeichne(plan, { klein: true })), h("ul", {}, (a.fehler ? [a.fehler] : a.hinweise ?? []).map((x) => h("li", {}, String(x)))), h("button", { onclick: (e) => { delete localStorage[ANTWORT]; e.target.closest("section").remove(); } }, "Ausblenden"));
+}
+postweg((text, antwort) => {
+  postText = text; for (const i of ["gesendet", "pc-stand"]) if ($(i)) $(i).textContent = text; if (!antwort) return; try { localStorage[ANTWORT] = JSON.stringify(antwort); } catch {}
+  $("antwort")?.remove(); const k = antwortKarte(), wo = $("gesendet"); if (k && wo) wo.after(k); else if (k && !xr) start();
+});
+function verbinden(neu) {
+  const los = async (e) => { e.target.disabled = true; $("pc-stand").textContent = "Verbinde … Fragt Chrome nach Geräten im lokalen Netzwerk, tippe auf „Zulassen“."; try { await finde(neu); koppeln(neu); $("pc-stand").textContent = "Verbunden."; navigator.vibrate?.(40); setTimeout(start, 900); } catch (x) { $("pc-stand").textContent = x.message; e.target.disabled = false; e.target.textContent = "Noch einmal versuchen"; } };
+  seite(h("h1", {}, "Mit deinem PC verbinden?"), h("p", {}, "Danach schickt ein Tipp den Raumscan direkt an den Revit-Assistenten. Beide Geräte müssen im selben WLAN oder Heimnetz sein."), h("div", { class: "hinweis" }, "Verbinde nur, wenn du den QR-Code gerade selbst an deinem PC geöffnet hast."), h("p", { id: "pc-stand", role: "status" }), h("div", { class: "stapel" }, h("button", { class: "haupt", onclick: los }, "Verbinden"), h("button", { onclick: start }, "Abbrechen")));
 }
 function beispiel() {
   const w = (k, a, b) => ({ art: "fenster", k, a, b, bruestung: .9, hoch: 1.26 }), t = (k, a, b) => ({ art: "tuer", k, a, b });
@@ -98,13 +123,14 @@ async function kamera(weiter = false) {
   const raum = await s.requestReferenceSpace("local"), quelle = await s.requestHitTestSource({ space: await s.requestReferenceSpace("viewer") });
   $("ar").hidden = false; $("seite").hidden = true;
   xr = { s, boden: null, treffer: [], p: [], ziel: null, modus: weiter && scan.raeume.length ? "anker" : "boden", art: "tuer", halb: [], verdeckt: null, letzte: null, raum: null, drehung: null, anker: [], tiefer: [], spur: [], oben: false, decke: null, fuss: null, moebel: null, halte: [], wunsch: [], hand: false, tiefe: s.enabledFeatures ? s.enabledFeatures.includes("depth-sensing") : true, knips: ki() ? knipser(s, gl) : null, dreht: 0, ohne: 0 };
-  scan.technik = { browser: navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] ?? "", kann: [...(s.enabledFeatures ?? [])], ki: ki(), knips: !!xr.knips, raeume: scan.technik?.raeume ?? [] }; // hilft bei der Fehlersuche
+  scan.technik = { browser: navigator.userAgent.match(/Chrome\/[\d.]+/)?.[0] ?? "", kann: [...(s.enabledFeatures ?? [])], kamera: null, ki: ki(), knips: !!xr.knips, raeume: scan.technik?.raeume ?? [] }; // hilft bei der Fehlersuche
   $("ar").onbeforexrselect = (e) => e.preventDefault();
   s.addEventListener("end", () => { $("ar").hidden = true; $("seite").hidden = false; xr = null; sichern(); scan.raeume.length ? pruefen() : start(); });
   leiste();
-  const bild = (_, f) => { if (!xr) return; s.requestAnimationFrame(bild); const l = s.renderState.baseLayer; gl.bindFramebuffer(gl.FRAMEBUFFER, l.framebuffer); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
+  const bild = (_, f) => { // ein Kamerabild
+     if (!xr) return; s.requestAnimationFrame(bild); const l = s.renderState.baseLayer; gl.bindFramebuffer(gl.FRAMEBUFFER, l.framebuffer); gl.clearColor(0, 0, 0, 0); gl.clear(gl.COLOR_BUFFER_BIT);
     const lage = f.getViewerPose(raum); if (!lage) { xr.ziel = null; return hinweis("Die Kamera hat die Orientierung verloren. Langsam über den Boden schwenken."); }
-    halten(f, raum); const v = lage.views[0], t = v.transform.position, m = v.transform.matrix, o = [t.x, t.y, t.z], r = [-m[8], -m[9], -m[10]];
+    halten(f, raum); platzHalten(f, raum); const v = lage.views[0], t = v.transform.position, m = v.transform.matrix, o = [t.x, t.y, t.z], r = [-m[8], -m[9], -m[10]];
     if (xr.letzte) scan.weg += Math.min(Math.hypot(o[0] - xr.letzte[0], o[2] - xr.letzte[2]), .5); xr.letzte = o;
     const hit = f.getHitTestResults(quelle)[0]?.getPose(raum)?.transform; zielen(o, r, hit && { y: hit.position.y, oben: hit.matrix[5] }); schauen(f, v, m, o, r); malen(v); };
   s.requestAnimationFrame(bild);
@@ -127,16 +153,40 @@ function halten(f, raum) {
     for (const o of an.fotos ?? []) for (const k of [0, 3, 6]) { const [x, y] = [o.m[k], o.m[k + 1]]; o.m[k] = x * c - y * s; o.m[k + 1] = x * s + y * c; }
   }
 }
+// Jeder Standpunkt hat einen eigenen Anker. Verschiebt ARCore später seine Karte, rücken die dort gemachten Fotos mit.
+function platzHalten(f, raum) {
+  const X = xr, p = X.platzAnker; if (!p) return; if (p.wunsch && f.createAnchor) { const w = p.wunsch; p.wunsch = null; try { f.createAnchor(new XRRigidTransform({ x: w[0], y: w[1], z: w[2] }), raum).then((a) => (p.a = a), () => {}); } catch {} }
+  for (const q of X.plaetze) { const m = q.a && f.getPose?.(q.a.anchorSpace, raum)?.transform.matrix; if (m) { q.jetzt = [...m]; q.erst ??= q.jetzt; } }
+}
+const starr = (A, B, k) => [0, 1, 2].map((i) => A[i] * B[k] + A[4 + i] * B[k + 1] + A[8 + i] * B[k + 2] + (k === 12 ? A[12 + i] : 0)), umkehr = (A) => { const t = [0, 1, 2].map((i) => -(A[i * 4] * A[12] + A[i * 4 + 1] * A[13] + A[i * 4 + 2] * A[14])); return [A[0], A[4], A[8], 0, A[1], A[5], A[9], 0, A[2], A[6], A[10], 0, ...t, 1]; };
+const mit = (A, B) => [0, 4, 8, 12].flatMap((k) => [...starr(A, B, k), k === 12 ? 1 : 0]);
 /** Neue Bodenhöhe aus AR-Treffern. Schon getippte Ecken rücken auf ihrem Zielstrahl mit, sonst säßen sie schief. */
 function bodenNeu(neu) { const d = neu - xr.boden; if (Math.abs(d) < .003) return; for (const q of xr.p) if (q.o) { const f = (q.ho - d) / q.ho; q[0] = q.o[0] + (q[0] - q.o[0]) * f; q[1] = q.o[1] + (q[1] - q.o[1]) * f; q.ho -= d; } xr.boden = neu; }
 
 // ---------------------------------------------------------------- Schwenken: Raum von selbst erkennen
-const notiz = (grund) => { const e = xr.erkannt; scan.technik?.raeume.push({ grund, tiefe: xr.bild?.n ?? 0, ohne: xr.ohne, fehler: xr.fehler, wand: xr.bild?.w.length ?? 0, decke: xr.bild?.decke.length ?? 0, offen: xr.bild?.grund, ecken: e?.p.length, gelb: gelb(), fotos: xr.sicht?.size ?? 0, boden: xr.boden, roh: xr.roh, sekunden: Math.round((performance.now() - (xr.seit ?? 0)) / 1000) }); };
-function neuerRaum() { Object.assign(xr, { raum: null, p: [], halb: [], treffer: [], tiefer: [], oben: false, decke: null, bild: null, erkannt: null, fotos: [], sicht: new Set(), roh: [], modus: (xr.tiefe || xr.knips) && !xr.hand ? "schwenk" : "ecken" }); xr.ohne = 0; if (xr.modus === "schwenk") { xr.bild = new Raumbild(); xr.seit = performance.now(); } leiste(); }
-const gelb = () => xr.erkannt?.sicher.filter((x) => !x).length ?? 0, unten = () => [...xr.sicht].filter((k) => k[0] === "u").length;
-const oben = () => [...xr.sicht].filter((k) => k[0] === "o").length;
-// Mit KI rechnet der PC den Grundriss aus den Fotos nach. Dann zählen zwei volle Runden, nicht die Tiefenmessung.
-const wandGut = () => xr.erkannt && xr.erkannt.ruhig > 1 && xr.erkannt.decke > 2 && !gelb(), rundeOben = () => (xr.knips ? oben() > 11 : wandGut()), schwenkFertig = () => (xr.knips ? rundeOben() && unten() > 11 : wandGut());
+const notiz = (grund) => { const e = xr.erkannt; scan.technik?.raeume.push({ grund, tiefe: xr.bild?.n ?? 0, ohne: xr.ohne, fehler: xr.fehler, wand: xr.bild?.w.length ?? 0, decke: xr.bild?.decke.length ?? 0, offen: xr.bild?.grund, ecken: e?.p.length, gelb: gelb(), fotos: xr.fotos?.length ?? 0, plaetze: xr.platz, boden: xr.boden, roh: xr.roh, sekunden: Math.round((performance.now() - (xr.seit ?? 0)) / 1000) }); };
+function neuerRaum() { for (const f of xr.fotos ?? []) loescheFoto(f.id).catch(() => {}); platzWeg(); Object.assign(xr, { platz: 1, gehen: false, plaetze: [], platzAnker: null, gemeldet: false, scharf: new Map(), raum: null, p: [], halb: [], treffer: [], tiefer: [], oben: false, decke: null, bild: null, erkannt: null, fotos: [], sicht: new Set(), roh: [], modus: (xr.tiefe || xr.knips) && !xr.hand ? "schwenk" : "ecken" }); xr.ohne = 0; if (xr.modus === "schwenk") { xr.bild = new Raumbild(); xr.seit = performance.now(); } leiste(); }
+const gelb = () => xr.erkannt?.sicher.filter((x) => !x).length ?? 0, zaehl = (art) => [...xr.sicht].filter((k) => k[0] === art).length, unten = () => zaehl("u"), oben = () => zaehl("o");
+// Mit KI rechnet der PC den Grundriss aus den Fotos. Von zwei Standpunkten aus passt der Maßstab, deshalb zählen Fotos und nicht die Tiefenmessung.
+const SCHRITT = 1, MEHR = 4, wandGut = () => xr.erkannt && xr.erkannt.ruhig > 1 && xr.erkannt.decke > 2 && !gelb(), rundeOben = () => (xr.knips ? oben() > 11 : wandGut()), rundeFertig = () => rundeOben() && (xr.platz > 1 || unten() > 11), schwenkFertig = () => (xr.knips ? xr.platz > 1 && rundeFertig() : wandGut());
+const platzWeg = () => { for (const p of xr.plaetze ?? []) try { p.a?.delete?.(); } catch {} };
+/** Ein Foto je Blickrichtung, bis zu viermal ersetzt, wenn ein deutlich schärferes gelingt. */
+function knipsen(v, m, o, r, t) {
+  if (!xr.knips || !v.camera || xr.dreht > .5 || Math.abs(r[1]) > .75 || xr.gehen || xr.laeuft || t - (xr.fz ?? 0) < 90) return;
+  const lage = r[1] < -.12 ? "u" : r[1] > .2 ? "o" : "", w = (Math.atan2(r[2], r[0]) / (Math.PI / 6) + 12) % 12, k = lage + Math.floor(w); if (!lage || Math.abs((w % 1) - .5) > .38 || (xr.modus === "fotos" ? lage !== "u" : xr.platz > 1 && lage !== "o")) return;
+  const alt = xr.scharf.get(k); if (alt?.n > 4) return; xr.fz = t;
+  try {
+    const s = xr.knips.schaerfe(v.camera) * (1 - Math.abs((w % 1) - .5) * .4); if (alt && s < alt.s * 1.12) return; const b = xr.knips.bild(v.camera); if (!b) return;
+    if (scan.technik) scan.technik.kamera = [v.camera.width, v.camera.height]; if (!xr.platzAnker) { xr.platzAnker = { a: null, wunsch: o, o }; xr.plaetze.push(xr.platzAnker); }
+    const id = Date.now().toString(36) + k, X = xr, an = xr.platzAnker, neu = { id, platz: xr.platz, an, dann: an.jetzt, M: [...m], P: [0, 5, 8, 9].map((i) => v.projectionMatrix[i]) }, S = xr.scharf, sicht = xr.sicht; S.set(k, { s, n: (alt?.n ?? 0) + 1, id }); X.laeuft = true;
+    b.then((bild) => legeFoto(id, bild)).then(() => { sicht.add(k); if (X.sicht !== sicht && !X.plaetze.includes(an)) return loescheFoto(id); if (alt) { X.fotos = X.fotos.filter((x) => x.id !== alt.id); loescheFoto(alt.id).catch(() => {}); } X.fotos.push(neu); }).catch(() => (X.knips = null)).finally(() => (X.laeuft = false));
+  } catch { xr.knips = null; }
+}
+const weiterGehen = () => { Object.assign(xr, { gehen: true, gemeldet: false }); leiste(); };
+function gehen(o) { // zum nächsten Standpunkt führen, mindestens einen Meter weg von allen bisherigen
+  const fehlt = SCHRITT - Math.min(...xr.plaetze.map((p) => Math.hypot(o[0] - p.o[0], o[2] - p.o[2]))); if (fehlt > 0) return fehlt;
+  Object.assign(xr, { gehen: false, platz: xr.platz + 1, platzAnker: null, sicht: new Set(), scharf: new Map() }); navigator.vibrate?.(40); leiste(); return 0;
+}
 function schauen(f, v, m, o, r) {
   const t = performance.now(); if (xr.vor) { const w = Math.acos(Math.min(1, r[0] * xr.vor.r[0] + r[1] * xr.vor.r[1] + r[2] * xr.vor.r[2])) / Math.max(.004, (t - xr.vor.t) / 1000); xr.dreht += (w - xr.dreht) * .25; } xr.vor = { t, r };
   if (!["schwenk", "fotos"].includes(xr.modus)) return; const tief = xr.modus === "schwenk" && !xr.bild.n && t - xr.seit > 5000 && !xr.knips ? "Noch keine Tiefenbilder. Geh ein, zwei Schritte zur Seite, dabei weiter schwenken." : "";
@@ -145,26 +195,27 @@ function schauen(f, v, m, o, r) {
     if (d) { const lies = (x, y) => d.getDepthInMeters(x, y), P = v.projectionMatrix, e = lies(.5, .05); xr.bild.dazu(lies, m, P); if (xr.bild.n % 6 === 1 && xr.roh.length < 48) xr.roh.push({ M: [...m].map((v) => +v.toFixed(3)), P: [0, 5, 8, 9].map((i) => +P[i].toFixed(3)), t: Array.from({ length: 192 }, (_, i) => Math.round(lies(((i % 12) + .5) / 12, (Math.floor(i / 12) + .5) / 16) * 100)).join(" ") }); /* für die Fehlersuche: 12 × 16 Tiefen in cm */ if (e > .2) { const h = o[1] + m[5] * ((.9 + P[9]) * e) / P[5] - m[9] * e - xr.boden; xr.hoch = (xr.hoch ?? h) * .8 + h * .2; } } else xr.ohne++;
     if (!xr.knips && (xr.fehler || (!xr.bild.n && t - xr.seit > 20000))) { notiz(xr.fehler ? "Tiefe gesperrt" : "keine Tiefenbilder"); xr.tiefe = !xr.fehler; xr.hand = true; neuerRaum(); return melde("Das Handy liefert keine Tiefenbilder. Bitte die Ecken antippen."); }
   }
-  if (xr.knips && v.camera && xr.dreht < .5 && Math.abs(r[1]) < .75) { // je Blickrichtung ein Foto, oben und unten getrennt
-    const lage = r[1] < -.12 ? "u" : r[1] > .2 ? "o" : "", k = lage + ((Math.floor(Math.atan2(r[2], r[0]) / (Math.PI / 6)) + 12) % 12); if (lage && !xr.sicht.has(k) && (xr.modus === "schwenk" || k[0] === "u") && t - (xr.fz ?? 0) > 350) { xr.fz = t; try { const b = xr.knips(v.camera); if (b) { const id = Date.now().toString(36) + k; xr.sicht.add(k); const X = xr; legeFoto(id, b).then(() => X.fotos.push({ id, M: [...m], P: [0, 5, 8, 9].map((i) => v.projectionMatrix[i]) }), () => (X.knips = null)); } } catch { xr.knips = null; } }
-  }
+  knipsen(v, m, o, r, t);
   if (xr.modus === "fotos") { const n = unten(), k = n > 11 ? "Fotos übernehmen" : n ? "Schon jetzt übernehmen" : "Schwenken …", ti = n > 11 ? "Alle Richtungen fotografiert" : `Schwenk einmal rundum, leicht nach unten (${n} von 12 Fotos)`; if ($("ar-titel").textContent !== ti) $("ar-titel").textContent = ti; if ($("ar-haupt").textContent !== k) $("ar-haupt").textContent = k; $("ar-haupt").disabled = !n; return hinweis(xr.dreht > .5 ? "Etwas langsamer, sonst werden die Fotos unscharf." : r[1] > -.12 ? "Halte das Handy etwas tiefer." : ""); }
   if (t - (xr.uz ?? 0) > Math.max(1400, (xr.dauer ?? 0) * 6) && xr.bild.n > 12) {
     xr.uz = t; let e = null; try { e = xr.bild.umriss(xr.boden); } catch (x) { console.warn(x); } xr.dauer = performance.now() - t; const a = xr.erkannt;
-    if (e) { const gleich = a?.p.length === e.p.length && e.p.every((q) => a.p.some((b) => Math.hypot(q[0] - b[0], q[1] - b[1]) < .07)); xr.erkannt = { ...e, ruhig: gleich ? a.ruhig + 1 : 0 }; if (schwenkFertig() && !xr.gemeldet) { xr.gemeldet = true; navigator.vibrate?.([30, 60, 30]); } }
+    if (e) { const gleich = a?.p.length === e.p.length && e.p.every((q) => a.p.some((b) => Math.hypot(q[0] - b[0], q[1] - b[1]) < .07)); xr.erkannt = { ...e, ruhig: gleich ? a.ruhig + 1 : 0 }; if (!xr.knips && schwenkFertig() && !xr.gemeldet) { xr.gemeldet = true; navigator.vibrate?.([30, 60, 30]); } }
   }
-  const n = xr.erkannt?.p.length, titel = xr.knips ? (schwenkFertig() ? (wandGut() ? "Raum erkannt" : "Fotos vollständig, der PC berechnet den Raum") : !rundeOben() ? `Runde 1: Kante zwischen Wand und Decke (${oben()} von 12 Fotos)` : `Runde 2: etwas nach unten, Boden und Türen (${unten()} von 12 Fotos)`) : !n ? "Schwenk langsam rundum, dort wo Wand und Decke sich treffen" : !wandGut() ? `${n - gelb()} von ${n} Wänden sicher. Schwenk ${gelb() ? "zu den gelben" : "langsam weiter"}` : "Raum erkannt";
-  if ($("ar-titel").textContent !== titel) $("ar-titel").textContent = titel; const reicht = xr.knips && oben() > 8 && unten() > 6; $("ar-haupt").disabled = xr.knips ? !reicht : !n; const kn = schwenkFertig() ? "Raum übernehmen" : xr.knips && !reicht ? "Schwenken …" : xr.knips ? "Schon jetzt übernehmen" : n ? "Schon jetzt übernehmen" : "Raum wird erkannt …"; if ($("ar-haupt").textContent !== kn) $("ar-haupt").textContent = kn; $("ar-haupt").classList.toggle("haupt", !n || schwenkFertig());
-  const falsch = !xr.knips || schwenkFertig() ? "" : !rundeOben() ? (r[1] < .2 ? "Höher halten: Die Kante zwischen Wand und Decke muss im Bild sein." : "") : r[1] > -.12 ? "Etwas tiefer halten, der Boden soll mit ins Bild." : "";
+  if (xr.knips && !xr.gehen && xr.platz < 2 && rundeFertig()) { navigator.vibrate?.([30, 60, 30]); weiterGehen(); } if (xr.knips && schwenkFertig() && !xr.gemeldet) { xr.gemeldet = true; navigator.vibrate?.([30, 60, 30]); leiste(); }
+  const fehlt = xr.gehen ? gehen(o) : 0, fertig = schwenkFertig() && !xr.gehen, reicht = xr.knips && (xr.platz > 1 || (oben() > 8 && unten() > 6)), n = xr.erkannt?.p.length;
+  const titel = xr.knips ? (xr.gehen ? `Geh jetzt schräg durch den Raum, noch ${Math.max(1, Math.ceil(fehlt * 10)) * 10} cm` : fertig ? "Fotos vollständig, der PC berechnet den Raum" : xr.platz > 1 ? `Runde ${xr.platz + 1}: von hier noch einmal Wand und Decke (${oben()} von 12 Fotos)` : !rundeOben() ? `Runde 1: Kante zwischen Wand und Decke (${oben()} von 12 Fotos)` : `Runde 2: etwas nach unten, Boden und Türen (${unten()} von 12 Fotos)`) : !n ? "Schwenk langsam rundum, dort wo Wand und Decke sich treffen" : !wandGut() ? `${n - gelb()} von ${n} Wänden sicher. Schwenk ${gelb() ? "zu den gelben" : "langsam weiter"}` : "Raum erkannt";
+  const kn = fertig ? "Raum übernehmen" : xr.knips && !reicht ? "Schwenken …" : xr.knips || n ? "Schon jetzt übernehmen" : "Raum wird erkannt …"; if ($("ar-titel").textContent !== titel) $("ar-titel").textContent = titel; if ($("ar-haupt").textContent !== kn) $("ar-haupt").textContent = kn; $("ar-haupt").disabled = xr.knips ? !reicht : !n; $("ar-haupt").classList.toggle("haupt", (!xr.knips && !n) || fertig);
+  if (xr.gehen) return hinweis("Vom zweiten Standpunkt aus stimmen die Maße viel genauer. Ist kein Platz, übernimm den Raum schon jetzt.");
+  const falsch = !xr.knips || fertig ? "" : !rundeOben() ? (r[1] < .2 ? "Höher halten: Die Kante zwischen Wand und Decke muss im Bild sein." : "") : r[1] > -.12 ? "Etwas tiefer halten, der Boden soll mit ins Bild." : "";
   const niedrig = !xr.knips && !wandGut() && t - xr.seit > 5000 && xr.hoch < (xr.erkannt ? xr.erkannt.decke - .25 : 2.2);
-  hinweis(tief || falsch ? tief || falsch : niedrig ? "Höher halten: Die Kante zwischen Wand und Decke muss im Bild sein." : xr.dreht > (xr.knips && !schwenkFertig() ? .5 : 1.1) ? "Etwas langsamer schwenken, sonst werden die Fotos unscharf." : "");
+  hinweis(tief || falsch ? tief || falsch : niedrig ? "Höher halten: Die Kante zwischen Wand und Decke muss im Bild sein." : xr.dreht > (xr.knips && !fertig ? .5 : 1.1) ? "Etwas langsamer schwenken, sonst werden die Fotos unscharf." : "");
 }
-const fotoLage = () => { const ach = (x, y, z) => { const a = drehen([x, -z]), n = drehen([0, 0]); return [a[0] - n[0], a[1] - n[1], y]; }; return xr.fotos.map(({ id, M, P }) => ({ id, o: [...drehen([M[12], -M[14]]), M[13] - xr.boden], m: [...ach(M[0], M[1], M[2]), ...ach(M[4], M[5], M[6]), ...ach(M[8], M[9], M[10])], P })); };
+const fotoLage = () => { const ach = (x, y, z) => { const a = drehen([x, -z]), n = drehen([0, 0]); return [a[0] - n[0], a[1] - n[1], y]; }; return xr.fotos.map(({ id, platz, an, dann, M: roh, P }) => { const M = an?.jetzt ? mit(mit(an.jetzt, umkehr(dann ?? an.erst)), roh) : roh; return { id, platz, o: [...drehen([M[12], -M[14]]), M[13] - xr.boden], m: [...ach(M[0], M[1], M[2]), ...ach(M[4], M[5], M[6]), ...ach(M[8], M[9], M[10])], P }; }); };
 function uebernehmen() {
   let e = xr.erkannt, grob = !e; if (!e && !xr.fotos.length) return; notiz("übernommen");
   if (!e) { const o = xr.fotos[0]?.M ?? [], x = o[12] ?? 0, y = -(o[14] ?? 0); e = { decke: 2.5, p: [[x - 2, y - 2], [x + 2, y - 2], [x + 2, y + 2], [x - 2, y + 2]] }; } // Platzhalter, bis der PC die Fotos ausgewertet hat
   const r = { name: "Raum " + (scan.raeume.length + 1), auto: true, gelb: grob ? 4 : wandGut() ? 0 : gelb() || 1, h: +e.decke.toFixed(3), hs: +e.decke.toFixed(3), p: e.p.map((q) => [...drehen(q).map((v) => +v.toFixed(4)), scan.weg]), mess: {}, oeff: [], ...(xr.fotos.length && { fotos: fotoLage() }) };
-  xr.raum = r; xr.decke = e.decke; scan.raeume.push(r); raumAnkern(r); xr.bild = xr.erkannt = null; xr.fotos = []; xr.gemeldet = false; $("ar-haupt").classList.add("haupt"); xr.modus = "name"; sichern(); leiste(); if (r.gelb) melde("Die Linien im Bild sind nur grob. Den Grundriss berechnet der PC aus den Fotos.");
+  xr.raum = r; xr.decke = e.decke; scan.raeume.push(r); raumAnkern(r); xr.bild = xr.erkannt = null; xr.fotos = []; platzWeg(); Object.assign(xr, { plaetze: [], platzAnker: null, gehen: false }); $("ar-haupt").classList.add("haupt"); xr.modus = "name"; sichern(); leiste(); if (r.gelb) melde("Die Linien im Bild sind nur grob. Den Grundriss berechnet der PC aus den Fotos.");
 }
 const drehen = (q, ohne) => { const d = xr.drehung; return !d || ohne ? q : [q[0] * d.c - q[1] * d.s + d.x, q[0] * d.s + q[1] * d.c + d.y]; }, zurueckdrehen = (q) => { const d = xr.drehung; if (!d) return q; const x = q[0] - d.x, y = q[1] - d.y; return [x * d.c + y * d.s, -x * d.s + y * d.c]; };
 /** Wohin zeigt das Fadenkreuz? setzt xr.ziel: {q:[x,y] im Plan, hoehe, k: Wand, weit} */
@@ -210,13 +261,13 @@ function leiste() {
   const R = []; if (M === "fotos") R.push(knopf("Zurück", () => { for (const f of xr.fotos) loescheFoto(f.id).catch(() => {}); xr.fotos = []; xr.modus = "oeff"; leiste(); })); if (M === "ecken") { R.push(knopf("Zurück", zurueck), knopf("Ecke verdeckt", () => { xr.verdeckt = xr.verdeckt ? null : []; leiste(); }, !!xr.verdeckt)); if (xr.p.length > 2) R.push(knopf("Schließen", schliessen)); if (scan.raeume.length && !xr.p.length) R.push(knopf("Fertig", fertig)); }
   if (M === "hoehe") R.push(knopf("Überspringen", () => { xr.modus = "name"; leiste(); }));
   const still = M === "oeff" && xr.raum?.fotos && !xr.selbst; if (still) R.push(knopf("Selbst antippen", () => { xr.selbst = true; leiste(); }), knopf("Ecke berichtigen", berichtigen));
-  if (M === "schwenk") R.push(knopf("Neu beginnen", neuerRaum), knopf("Von Hand", () => { notiz("von Hand gewählt"); xr.hand = true; neuerRaum(); }), ...(scan.raeume.length ? [knopf("Fertig", fertig)] : [])); if (M === "korr") R.push(knopf("Zurück", () => { xr.oben = false; xr.modus = "oeff"; leiste(); }), knopf("Oben zielen", () => { xr.oben = !xr.oben; leiste(); }, xr.oben));
+  if (M === "schwenk") R.push(...(xr.knips && !xr.gehen && schwenkFertig() && xr.platz < MEHR ? [knopf("Noch ein Standpunkt", weiterGehen)] : []), knopf("Neu beginnen", neuerRaum), knopf("Von Hand", () => { notiz("von Hand gewählt"); xr.hand = true; neuerRaum(); }), ...(scan.raeume.length ? [knopf("Fertig", fertig)] : [])); if (M === "korr") R.push(knopf("Zurück", () => { xr.oben = false; xr.modus = "oeff"; leiste(); }), knopf("Oben zielen", () => { xr.oben = !xr.oben; leiste(); }, xr.oben));
   if (M === "ecken" && !xr.p.length && xr.tiefe) R.push(knopf("Automatisch", () => { xr.hand = false; neuerRaum(); }));
   if (M === "oeff" && !still) R.push(knopf("Tür", () => { xr.art = "tuer"; xr.halb = []; leiste(); }, xr.art === "tuer"), knopf("Fenster", () => { xr.art = "fenster"; xr.halb = []; leiste(); }, xr.art === "fenster"), knopf("Zurück", zurueck));
   if (M === "runde") R.push(knopf("Überspringen", () => xr.s.end()));
   if (["boden", "anker"].includes(M)) R.push(knopf("Abbrechen", () => xr.s.end()));
   $("ar-reihe").replaceChildren(...R);
-  if (M === "oeff") $("ar-wahl").replaceChildren(...(still ? [] : [knopf("Möbel aufnehmen", () => { xr.halb = []; xr.modus = "moebelart"; leiste(); }), ...(xr.knips && !xr.raum.fotos ? [knopf("Fotos für die KI", () => { xr.halb = []; xr.fotos = []; xr.sicht = new Set(); xr.modus = "fotos"; leiste(); })] : []), knopf("Ecke berichtigen", berichtigen)]), knopf("Nächster Raum", () => { xr.selbst = false; neuerRaum(); }), knopf("Alle Räume fertig", fertig));
+  if (M === "oeff") $("ar-wahl").replaceChildren(...(still ? [] : [knopf("Möbel aufnehmen", () => { xr.halb = []; xr.modus = "moebelart"; leiste(); }), ...(xr.knips && !xr.raum.fotos ? [knopf("Fotos für die KI", () => { Object.assign(xr, { halb: [], fotos: [], sicht: new Set(), scharf: new Map(), plaetze: [], platzAnker: null, gehen: false }); xr.modus = "fotos"; leiste(); })] : []), knopf("Ecke berichtigen", berichtigen)]), knopf("Nächster Raum", () => { xr.selbst = false; neuerRaum(); }), knopf("Alle Räume fertig", fertig));
   const h0 = ["runde", "anker"].includes(M) && scan.raeume[0]?.hs; if (M === "ecken" || h0) $("ar-wahl").replaceChildren(knopf("Möbel davor: oben messen", () => { if (h0) xr.decke = h0; xr.oben = !xr.oben; if (xr.oben && !xr.decke) { xr.oben = false; xr.modus = "decke1"; } leiste(); }, xr.oben));
   if (M === "decke1" || M === "decke2") $("ar-reihe").replaceChildren(knopf("Zurück", () => { xr.modus = M === "decke2" ? "decke1" : "ecken"; leiste(); }));
   if (M === "moebelart") { $("ar-wahl").replaceChildren(...Object.keys(MOEBEL).map((x) => knopf(x, () => { xr.moebel = { art: x, p: [] }; xr.modus = "moebel"; leiste(); }))); const l = xr.raum.moebel?.at(-1); $("ar-reihe").replaceChildren(...(l ? [knopf(`${l.art} löschen`, () => { xr.raum.moebel.pop(); sichern(); leiste(); })] : []), knopf("Fertig mit Möbeln", () => { xr.modus = "oeff"; leiste(); })); }
@@ -272,8 +323,8 @@ function malen(v) { // Linien und Maße über das Kamerabild legen
   for (const m of xr.raum?.moebel ?? []) { linie(kam(m.a), kam(m.b), "#ffffff"); if (m.c) linie(kam(m.b), kam(m.c), "#ffffff"); }
   if (xr.moebel) { const P = xr.moebel.p; P.forEach((q) => punkt(q)); if (P[1]) linie(kam(P[0]), kam(P[1]), "#ffffff"); if (xr.ziel && P.length === 1) schild(linie(kam(P[0]), kam(xr.ziel.q), "#ffffff", 3, [8, 8]), m2(Math.hypot(P[0][0] - xr.ziel.q[0], P[0][1] - xr.ziel.q[1])) + " m"); }
   if (xr.erkannt) { const E = xr.erkannt, P = E.p.map((q) => drehen(q)); P.forEach((a, i) => { const b = P[(i + 1) % P.length], f = E.sicher[i] ? "#57e0b4" : "#ffd166"; linie(kam(a), kam(b), f, 3); schild(linie(kam(a, E.decke), kam(b, E.decke), f, 5), m2(Math.hypot(a[0] - b[0], a[1] - b[1])) + " m"); linie(kam(a), kam(a, E.decke), "#ffffffa0", 2); }); }
-  if (["schwenk", "fotos"].includes(xr.modus) && xr.knips && xr.vor) { // Ring: oben ist die Blickrichtung, helle Stücke sind schon fotografiert
-    const x = W - 50, y = H * .3, blick = Math.atan2(xr.vor.r[2], xr.vor.r[0]), art = xr.modus === "fotos" || rundeOben() ? "u" : "o"; g.setLineDash([]); g.lineCap = "butt"; g.fillStyle = "#101614c0"; g.beginPath(); g.arc(x, y, 38, 0, 7); g.fill(); g.lineWidth = 8;
+  if (["schwenk", "fotos"].includes(xr.modus) && xr.knips && xr.vor && !xr.gehen) { // Ring: oben ist die Blickrichtung, helle Stücke sind schon fotografiert
+    const x = W - 50, y = H * .3, blick = Math.atan2(xr.vor.r[2], xr.vor.r[0]), art = xr.modus === "fotos" || (xr.platz < 2 && rundeOben()) ? "u" : "o"; g.setLineDash([]); g.lineCap = "butt"; g.fillStyle = "#101614c0"; g.beginPath(); g.arc(x, y, 38, 0, 7); g.fill(); g.lineWidth = 8;
     for (let i = 0; i < 12; i++) { const w = (i > 5 ? i - 12 : i) * Math.PI / 6 - blick - Math.PI / 2; g.strokeStyle = xr.sicht.has(art + i) ? "#57e0b4" : "#ffffff50"; g.beginPath(); g.arc(x, y, 27, w + .04, w + Math.PI / 6 - .04); g.stroke(); } g.fillStyle = "#fff"; g.beginPath(); g.moveTo(x, y - 15); g.lineTo(x + 7, y + 4); g.lineTo(x - 7, y + 4); g.fill(); g.lineCap = "round"; }
   if (xr.modus === "korr") xr.raum.p.forEach((q) => punkt(q, xr.oben ? xr.raum.h : 0)); if (xr.modus === "runde") punkt(ersteEcke());
   xr.p.forEach((a, i) => { if (i) schild(linie(kam(xr.p[i - 1], hh), kam(a, hh), "#57e0b4"), m2(Math.hypot(a[0] - xr.p[i - 1][0], a[1] - xr.p[i - 1][1])) + " m"); });
@@ -282,4 +333,5 @@ function malen(v) { // Linien und Maße über das Kamerabild legen
   if (z && ["hoehe", "decke2"].includes(xr.modus)) schild([W / 2, H / 2 + 44], m2(z.hoehe) + " m");
   g.setLineDash([]); g.strokeStyle = z ? "#fff" : "#ffffff80"; g.lineWidth = 3; g.beginPath(); g.arc(W / 2, H / 2, nahErste() ? 22 : 15, 0, 7); g.stroke(); g.fillStyle = g.strokeStyle; g.beginPath(); g.arc(W / 2, H / 2, 3, 0, 7); g.fill();
 }
-start();
+const code = einladung(); code ? verbinden(code) : start();
+addEventListener("hashchange", () => { const c = einladung(); if (c && !xr) verbinden(c); });
