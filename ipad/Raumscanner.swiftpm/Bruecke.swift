@@ -31,9 +31,10 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
         case "geraet": bereit = true; replyHandler(["lidar": lidar, "netz": lidar && Messung.netzGeht, "modell": UIDevice.current.model, "system": UIDevice.current.systemVersion], nil)
         case "jsfehler": notiere("Skript: \(d["text"] as? String ?? "?")"); replyHandler(true, nil)
         case "start": kamera = true; messung.start(neu: d["neu"] as? Bool ?? false, netzNeu: d["netzNeu"] as? Bool ?? false); replyHandler(true, nil)
-        case "takt": messung.takt = d["an"] as? Bool ?? false; replyHandler(true, nil)
+        case "takt": messung.takt = d["an"] as? Bool ?? false; messung.scharf = messung.takt && d["scharf"] as? Bool ?? false; replyHandler(true, nil)
         case "halt": messung.halt(); replyHandler(true, nil)
-        case "waende": messung.zeichne(d); replyHandler(true, nil)
+        case "waende": messung.zeichne(d); messung.punkte(d["punkte"] as? [[Double]] ?? []); replyHandler(true, nil)
+        case "flaechen": replyHandler(messung.flaechen(), nil)
         case "code": messung.suchtCode = d["an"] as? Bool ?? false; replyHandler(true, nil)
         case "foto": messung.fotografiere { replyHandler($0, nil) }
         case "fotoWeg": (d["ids"] as? [String] ?? []).forEach { try? FileManager.default.removeItem(at: Ablage.foto($0)) }; replyHandler(true, nil)
@@ -47,6 +48,7 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
         case "suche": Task { let a = await post.suche(Ziel(d)); await MainActor.run { replyHandler(a, nil) } }
         case "sende": Task { let a = await post.sende(Ziel(d), id: d["id"] as? String ?? "", text: d["text"] as? String); await MainActor.run { replyHandler(a, nil) } }
         case "stand": Task { let a = await post.stand(Ziel(d), id: d["id"] as? String ?? ""); await MainActor.run { replyHandler(a, nil) } }
+        case "live": Task { let a = await post.live(Ziel(d), text: d["text"] as? String ?? "{}"); await MainActor.run { replyHandler(a, nil) } }
         case "verwirf": Ablage.postWeg(d["id"] as? String ?? ""); replyHandler(true, nil)
         case "datei": sichern(d["name"] as? String ?? "Raumscan.txt", d["text"] as? String ?? "") { replyHandler($0, nil) }
         default: replyHandler(nil, "unbekannt")
@@ -66,7 +68,7 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
 
     func pruefeSensor() { lidar = Messung.geht }
     func lade() {
-        protokoll = ["Raumscanner 2.0, \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(lidar ? "ja" : "nein")"]
+        protokoll = ["Raumscanner 2.1, \(UIDevice.current.model), iPadOS \(UIDevice.current.systemVersion), LiDAR \(lidar ? "ja" : "nein")"]
         web?.load(URLRequest(url: URL(string: "raum://app/index.html" + (ProcessInfo.processInfo.arguments.contains("-beispiel") ? "?beispiel" : ""))!))
     }
     private func notiere(_ t: String) { if protokoll.count < 40 { protokoll.append(t) } }

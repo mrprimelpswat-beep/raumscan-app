@@ -23,8 +23,8 @@ final class Post {
 
     /// Findet den PC: erst bekannte Adressen, dann das ganze eigene Netz. So klappt es auch im Hotspot, wo jedes Mal andere Nummern gelten.
     func suche(_ z: Ziel) async -> [String: Any] {
-        if let w = await erster(z, z.wo, 4) { return ["wo": w] }
-        for netz in Self.netze() { if let w = await erster(z, netz, 2) { return ["wo": w] } }
+        if let w = await erster(z, z.wo, 2.5) { return ["wo": w] }
+        for netz in Self.netze() { if let w = await erster(z, netz, 1.2) { return ["wo": w] } }
         return ["fehler": Self.netze().isEmpty ? "netz" : "stumm"]
     }
 
@@ -32,7 +32,7 @@ final class Post {
         await withTaskGroup(of: String?.self) { g in
             var L = wo.makeIterator()
             func naechster() { if let w = L.next() { g.addTask { let id = Ziel.kennung(); let a = await Self.ruf(w, z.port, "/da?id=\(id)&z=\(z.zeichen("da", id, "0"))", nil, zeit); return a?.0 == 200 && a?.1 == Data("da".utf8) ? w : nil } } }
-            for _ in 0..<64 { naechster() }
+            for _ in 0..<128 { naechster() }
             while let a = await g.next() { if let a { g.cancelAll(); return a }; naechster() }
             return nil
         }
@@ -55,6 +55,14 @@ final class Post {
     func stand(_ z: Ziel, id: String) async -> [String: Any] {
         guard let wo = z.wo.first, let a = await Self.ruf(wo, z.port, "/stand?id=\(id)&z=\(z.zeichen("stand", id, "0"))", nil, 8) else { return ["code": 0] }
         guard a.0 == 200, let t = try? Self.oeffne(z, id, a.1) else { return ["code": a.0] }
+        return ["code": 200, "text": t]
+    }
+
+    /// Kurzer Austausch während der Arbeit: Was das iPad gerade tut, und was der PC dazu zu sagen hat. Läuft nur über bekannte Adressen.
+    func live(_ z: Ziel, text: String) async -> [String: Any] {
+        let id = Ziel.kennung(); guard let b = try? Self.verpacke(z, id, Data(text.utf8)), let wo = z.wo.first else { return ["code": 0] }
+        guard let a = await Self.ruf(wo, z.port, "/live?id=\(id)&z=\(z.zeichen("live", id, String(b.count)))", b, 5) else { return ["code": 0] }
+        guard a.0 == 200, a.1.count > 24, let k = String(data: a.1.prefix(24), encoding: .ascii), let t = try? Self.oeffne(z, k, Data(a.1.dropFirst(24))) else { return ["code": a.0] }
         return ["code": 200, "text": t]
     }
 

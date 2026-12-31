@@ -10,14 +10,17 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
     /// Entsteht erst beim ersten Scan. So hängt der Start der App nicht an der Kamera.
     private(set) lazy var bild: ARSCNView = {
         let v = ARSCNView(frame: .zero)
-        v.session.delegate = self; v.delegate = self; v.scene.rootNode.addChildNode(waende); v.scene.rootNode.addChildNode(streifen); v.rendersContinuously = true
+        v.session.delegate = self; v.delegate = self; v.scene.rootNode.addChildNode(waende); v.scene.rootNode.addChildNode(marken); v.scene.rootNode.addChildNode(streifen); v.rendersContinuously = true
         return v
     }()
     var melde: ([String: Any]) -> Void = { _ in }
     var takt = false { didSet { streifen.isHidden = !(takt && Self.netzGeht); linien.transparency = takt ? 0.3 : 0 } }
     var suchtCode = false
+    /// Beim Scannen scharfe Kamerabilder mitgeben, darin sucht der Messkern die Kanten von Türen und Fenstern.
+    var scharf = false
+    private var bildZuletzt = 0.0, bildLage: simd_float4x4?, vorher: (simd_float4x4, Double)?
     private var zuletzt = 0.0, codeZuletzt = 0.0, laeuft = false, foto: ((CVPixelBuffer, ARCamera) -> Void)?
-    private let arbeit = DispatchQueue(label: "messung", qos: .userInitiated), waende = SCNNode()
+    private let arbeit = DispatchQueue(label: "messung", qos: .userInitiated), waende = SCNNode(), marken = SCNNode()
     private var beschaeftigt = false
     private lazy var codes = CIDetector(ofType: CIDetectorTypeQRCode, context: nil, options: [CIDetectorAccuracy: CIDetectorAccuracyHigh])
 
@@ -25,7 +28,7 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
         guard ARWorldTrackingConfiguration.isSupported else { return }
         let c = ARWorldTrackingConfiguration()
         c.worldAlignment = .gravity
-        c.planeDetection = [.horizontal]
+        c.planeDetection = [.horizontal, .vertical]
         if Self.geht { c.frameSemantics = [.sceneDepth] }
         if Self.netzGeht { c.sceneReconstruction = .meshWithClassification }
         if let f = ARWorldTrackingConfiguration.supportedVideoFormats.filter({ $0.framesPerSecond >= 30 && $0.imageResolution.width <= 1920 }).max(by: { $0.imageResolution.width * $0.imageResolution.height < $1.imageResolution.width * $1.imageResolution.height }) { c.videoFormat = f }
@@ -36,13 +39,14 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
 
     func halt() {
         if laeuft { bild.session.pause() }
-        laeuft = false; takt = false; suchtCode = false
+        laeuft = false; takt = false; suchtCode = false; scharf = false
         UIApplication.shared.isIdleTimerDisabled = false
     }
 
     // MARK: Bilder aus der Kamera
 
     func session(_ session: ARSession, didUpdate frame: ARFrame) {
+        let ruhig = verwackelt(frame) < 1.6
         if takt { streifen.simdPosition = simd_make_float3(frame.camera.transform.columns.3) }
         if let f = foto { foto = nil; f(frame.capturedImage, frame.camera) }
         if suchtCode, frame.timestamp - codeZuletzt > 0.4, !beschaeftigt {
@@ -60,12 +64,41 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
         m["K"] = [k[0][0], k[1][1], k[2][0], k[2][1]].map(Double.init); m["B"] = [r.width, r.height]
         guard case .normal = frame.camera.trackingState, let t = frame.sceneDepth, let g = t.confidenceMap else { melde(m); return }
         beschaeftigt = true
-        let tiefe = t.depthMap, farbe = frame.capturedImage
+        let tiefe = t.depthMap, farbe = frame.capturedImage, bildNr = ruhig && lohnt(frame) ? UUID().uuidString.lowercased() : nil
         arbeit.async { [self] in
+            if let n = bildNr, let j = Ablage.jpeg(CIImage(cvPixelBuffer: farbe), 0.85), (try? j.write(to: Ablage.foto(n))) != nil { m["bild"] = n }
             let (d, w, h) = Self.klein(tiefe, g)
             m["w"] = w; m["h"] = h; m["T"] = d.base64EncodedString()
             if let f = Self.farben(farbe, w, h) { m["F"] = f.base64EncodedString() }
             DispatchQueue.main.async { self.beschaeftigt = false; if self.takt { self.melde(m) } }
+        }
+    }
+
+    /// So viele Bildpunkte verwischt das Bild: Drehung und Bewegung während der Belichtung.
+    private func verwackelt(_ f: ARFrame) -> Double {
+        defer { vorher = (f.camera.transform, f.timestamp) }
+        guard let (v, z) = vorher, f.timestamp > z else { return 99 }
+        let (grad, weg) = Self.abstand(v, f.camera.transform), dt = f.timestamp - z
+        return (grad + weg / 1.5) / dt * f.camera.exposureDuration * Double(f.camera.intrinsics[0][0])
+    }
+    private static func abstand(_ a: simd_float4x4, _ b: simd_float4x4) -> (Double, Double) {
+        let d = simd_dot(simd_make_float3(a.columns.2), simd_make_float3(b.columns.2)), w = simd_distance(simd_make_float3(a.columns.3), simd_make_float3(b.columns.3))
+        return (Double(acos(max(-1, min(1, d)))), Double(w))
+    }
+    /// Nur neue Blickwinkel, höchstens drei Bilder je Sekunde.
+    private func lohnt(_ f: ARFrame) -> Bool {
+        guard scharf, f.timestamp - bildZuletzt > 0.33 else { return false }
+        if let l = bildLage { let (g, w) = Self.abstand(l, f.camera.transform); if g < 0.12 && w < 0.12 { return false } }
+        bildZuletzt = f.timestamp; bildLage = f.camera.transform; return true
+    }
+
+    /// Senkrechte Flächen, die ARKit unabhängig vom Messkern gefunden hat: Mitte, Normale, Breite in Planmaßen.
+    func flaechen() -> [[String: Double]] {
+        (bild.session.currentFrame?.anchors ?? []).compactMap { a in
+            guard let e = a as? ARPlaneAnchor, e.alignment == .vertical else { return nil }
+            let m = e.transform, c = m * simd_float4(e.center.x, e.center.y, e.center.z, 1), n = simd_make_float3(m.columns.1), l = Double(hypot(n.x, n.z)); guard l > 0.95 else { return nil }
+            let w = e.planeExtent.rotationOnYAxis, b = hypot(Double(e.planeExtent.width) * cos(Double(w)), Double(e.planeExtent.height) * sin(Double(w))), quer = abs(m.columns.0.y) < 0.5
+            return ["x": Double(c.x), "y": -Double(c.z), "nx": Double(n.x) / l, "ny": -Double(n.z) / l, "b": quer ? b : hypot(Double(e.planeExtent.width) * sin(Double(w)), Double(e.planeExtent.height) * cos(Double(w)))]
         }
     }
 
@@ -107,16 +140,19 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
         return Data(a)
     }
 
-    // MARK: 3D-Netz: Erfasstes deckt die gelben Streifen ab
+    // MARK: 3D-Netz: Erfasstes deckt die pinken Streifen ab
 
+    /// Leuchtendes Pink kommt in Wohnungen und im Rohbau praktisch nicht vor.
+    static let fehlt = UIColor(red: 1, green: 0.13, blue: 0.62, alpha: 1)
     private lazy var streifen: SCNNode = {
         let bild = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).image { k in
-            UIColor(red: 1, green: 0.79, blue: 0.37, alpha: 1).setFill()
+            UIColor(red: 0.16, green: 0.02, blue: 0.1, alpha: 0.55).setFill(); k.fill(CGRect(x: 0, y: 0, width: 64, height: 64)) // dunkler Grund, damit Pink auch auf weißen Wänden leuchtet
+            Self.fehlt.setFill()
             for x in [-64, 0, 64] { let p = UIBezierPath(); p.move(to: CGPoint(x: x, y: 64)); p.addLine(to: CGPoint(x: x + 64, y: 0)); p.addLine(to: CGPoint(x: x + 96, y: 0)); p.addLine(to: CGPoint(x: x + 32, y: 64)); p.close(); p.fill() }
         }
         let g = SCNBox(width: 24, height: 24, length: 24, chamferRadius: 0), m = SCNMaterial()
         m.diffuse.contents = bild; m.diffuse.wrapS = .repeat; m.diffuse.wrapT = .repeat; m.diffuse.contentsTransform = SCNMatrix4MakeScale(14, 14, 1)
-        m.lightingModel = .constant; m.cullMode = .front; m.transparency = 0.42; m.writesToDepthBuffer = false
+        m.lightingModel = .constant; m.cullMode = .front; m.transparency = 0.72; m.writesToDepthBuffer = false
         g.materials = [m]; let n = SCNNode(geometry: g); n.renderingOrder = 10; n.isHidden = true
         return n
     }()
@@ -209,9 +245,17 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
         for i in p.indices {
             let a = p[i], b = p[(i + 1) % p.count], l = hypot(b[0] - a[0], b[1] - a[1])
             guard l > 0.02 else { continue }
-            let farbe = (farben.indices.contains(i) && farben[i] == 1) ? UIColor(red: 0.2, green: 0.85, blue: 0.62, alpha: 1) : UIColor(red: 1, green: 0.76, blue: 0.3, alpha: 1)
+            let farbe = (farben.indices.contains(i) && farben[i] == 1) ? UIColor(red: 0.2, green: 0.85, blue: 0.62, alpha: 1) : Self.fehlt
             for y in [boden, boden + h] { waende.addChildNode(stab(l, farbe, waagerecht: true, x: (a[0] + b[0]) / 2, y: y, z: -(a[1] + b[1]) / 2, w: atan2(b[1] - a[1], b[0] - a[0]))) }
             waende.addChildNode(stab(h, farbe, waagerecht: false, x: a[0], y: boden + h / 2, z: -a[1], w: 0))
+        }
+    }
+    /// Von Hand gesetzte Wandpunkte
+    func punkte(_ L: [[Double]]) {
+        marken.childNodes.forEach { $0.removeFromParentNode() }
+        for q in L where q.count == 3 {
+            let k = SCNSphere(radius: 0.035); k.firstMaterial?.diffuse.contents = UIColor.white; k.firstMaterial?.lightingModel = .constant; k.firstMaterial?.readsFromDepthBuffer = false
+            let n = SCNNode(geometry: k); n.position = SCNVector3(q[0], q[2], -q[1]); n.renderingOrder = 21; marken.addChildNode(n)
         }
     }
 

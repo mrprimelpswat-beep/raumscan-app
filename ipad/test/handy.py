@@ -12,13 +12,15 @@ SEITE = "https://mrprimelpswat-beep.github.io"
 PORT = int(os.environ.get("REVIT_APP_HANDYPORT", "47824"))
 HERKUNFT = {SEITE, os.environ.get("REVIT_APP_HERKUNFT", SEITE)}
 GROESSTE = 160_000_000
+LIVE = 400_000
 ID = re.compile(r"[\w-]{8,40}")
 
 
 class Handy:
-    def __init__(self, daten, melde):
+    def __init__(self, daten, melde, melde_live=lambda: None):
         self.datei, self.eingang, self.melde = daten / "handy.json", daten / "eingang", melde
         self.antworten, self.angenommen, self.server, self.platz, self.gesehen = {}, [], None, threading.Semaphore(2), 0
+        self.live, self.lage, self.lage_seit, self.melde_live = None, b"", 0, melde_live  # letzte Meldung vom iPad, letzte Lage vom Fenster; beides bleibt verschlüsselt
         self.schluessel = json.loads(self.datei.read_text("utf-8"))["k"] if self.datei.exists() else None
 
     def starten(self):
@@ -44,7 +46,7 @@ class Handy:
 
     def trennen(self):
         self.stoppen()
-        self.schluessel = None
+        self.schluessel, self.live, self.lage = None, None, b""
         self.datei.unlink(missing_ok=True)
 
     def echt(self, zeichen, *teile):
@@ -129,11 +131,24 @@ class Anfrage(BaseHTTPRequestHandler):
             return self.antwort(200, self.handy.antworten[kennung])
         self.antwort(202 if kennung in self.handy.wartend() or kennung in self.handy.angenommen else 404)
 
+    def austausch(self, laenge):
+        """Laufende Verbindung: Das iPad meldet, was es tut, und bekommt die Lage am PC zurück."""
+        kennung = self.pruefe("live", laenge)
+        inhalt = self.rfile.read(laenge) if kennung else b""
+        if len(inhalt) != laenge:
+            self.close_connection = True
+            return self.antwort(403)
+        self.handy.live = (kennung, inhalt)
+        self.antwort(200, self.handy.lage if time.time() - self.handy.lage_seit < 20 else b"")
+        self.handy.melde_live()
+
     def do_POST(self):
         try:
             laenge = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             laenge = 0
+        if urlparse(self.path).path == "/live" and 28 < laenge <= LIVE:
+            return self.austausch(laenge)
         kennung = self.pruefe("scan", laenge) if urlparse(self.path).path == "/scan" and 28 < laenge <= GROESSTE else None
         if not kennung:
             self.close_connection = True
