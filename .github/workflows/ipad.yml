@@ -1,0 +1,23 @@
+name: iPad-App prüfen
+on:
+  push:
+    branches: [ipad]
+permissions:
+  contents: read
+jobs:
+  bauen:
+    runs-on: macos-15
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+      - name: Für das iPad übersetzen
+        run: |
+          sudo xcode-select -s "$(ls -d /Applications/Xcode_26*.app | sort -V | tail -1)"; xcodebuild -version
+          cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -destination 'generic/platform=iOS' -derivedDataPath /tmp/d CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|warning: |BUILD" | sort -u | head -60; test "${PIPESTATUS[0]}" = 0
+      - name: Im Simulator starten
+        run: |
+          cd ipad/Raumscanner.swiftpm && xcodebuild -scheme Raumscanner -destination 'generic/platform=iOS Simulator' -derivedDataPath /tmp/s CODE_SIGNING_ALLOWED=NO build 2>&1 | grep -E "error|BUILD" | sort -u
+          I=$(xcrun simctl list devices available | grep "iPad Pro 11" | head -1 | grep -oE '[0-9A-F-]{36}'); xcrun simctl boot $I; xcrun simctl bootstatus $I
+          A=$(find /tmp/s/Build/Products -name "*.app" | head -1); xcrun simctl install $I "$A"; xcrun simctl launch $I "$(defaults read "$A/Info.plist" CFBundleIdentifier)"; sleep 8; xcrun simctl io $I screenshot /tmp/bild.png; find "$A" | head -30
+      - uses: actions/upload-artifact@v4
+        with: { name: bilder, path: /tmp/bild.png }
