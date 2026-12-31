@@ -32,15 +32,16 @@ enum Ablage {
     /// Vierteldrehungen gegen den Uhrzeiger, so wie der Messkern sie festlegt
     static func gedreht(_ b: CIImage, _ k: Int) -> CIImage { (0..<max(0, k)).reduce(b) { x, _ in x.oriented(.left) } }
 
-    /// Ersetzt "@foto:ID:DREHUNG" durch das Bild. So müssen die großen Bilder nie durch die Oberfläche.
+    /// Ersetzt "@foto:ID:DREHUNG" durch das Bild, auch wenn der Text selbst als Zeichenkette in JSON steckt (dann ist jedes Anführungszeichen maskiert). So müssen die großen Bilder nie durch die Oberfläche.
     static func mitFotos(_ text: String) -> Data {
         var a = Data(), rest = Substring(text)
         while let r = rest.range(of: "\"@foto:") {
-            a.append(Data(rest[..<r.lowerBound].utf8)); rest = rest[r.upperBound...]
+            a.append(Data(rest[..<r.lowerBound].utf8)); let innen = a.last == UInt8(ascii: "\\"); rest = rest[r.upperBound...]
             guard let e = rest.firstIndex(of: "\"") else { break }
-            let t = rest[..<e].split(separator: ":"); rest = rest[rest.index(after: e)...]
+            let t = rest[..<e].filter { $0 != "\\" }.split(separator: ":"); rest = rest[rest.index(after: e)...]
             let j = t.first.flatMap { CIImage(contentsOf: foto(String($0))) }.flatMap { jpeg(gedreht($0, t.count > 1 ? Int(t[1]) ?? 0 : 0), 0.85) }
-            a.append(Data((j.map { "\"data:image/jpeg;base64,\($0.base64EncodedString())\"" } ?? "null").utf8))
+            if innen, j == nil { a.removeLast() }
+            a.append(Data((j.map { "\"data:image/jpeg;base64,\($0.base64EncodedString())\(innen ? "\\" : "")\"" } ?? "null").utf8))
         }
         a.append(Data(rest.utf8)); return a
     }
