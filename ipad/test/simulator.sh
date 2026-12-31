@@ -9,6 +9,7 @@ echo "$G"
 eine() {
   xcrun simctl boot $2; xcrun simctl bootstatus $2 > /dev/null; xcrun simctl install $2 "$A"; xcrun simctl launch $2 de.raumscan.ipad; sleep 20
   xcrun simctl io $2 screenshot /tmp/bilder/hell-$1.png; xcrun simctl ui $2 appearance dark; sleep 4; xcrun simctl io $2 screenshot /tmp/bilder/dunkel-$1.png
+  xcrun simctl terminate $2 de.raumscan.ipad; xcrun simctl launch $2 de.raumscan.ipad -beispiel; sleep 12; xcrun simctl io $2 screenshot /tmp/bilder/beispiel-$1.png # Netz schreiben und lesen, 3D-Ansicht
   xcrun simctl spawn $2 launchctl list | grep -q de.raumscan.ipad && echo "LAEUFT auf $1" || { echo "LAEUFT NICHT auf $1"; touch /tmp/kaputt; }
 }
 while read -r v u; do eine $v $u & done <<< "$G"; wait; sleep 4
