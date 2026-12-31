@@ -43,9 +43,9 @@ export function zuschnitt({ v, f, k, c }, wahl, grob) {
 }
 
 /** Offene Türblätter: senkrechte Fläche in Türbreite, die an einer Türkante hängt. */
-function tuerblaetter(P, r) {
-  const B = []; for (const o of r.oeff.filter((x) => x.art === "tuer")) { const e = kante(r.p, o.wand), b = o.bis - o.von; let best = null;
-    for (const [t, s] of [[o.von, 1], [o.bis, -1]]) { const a = [e.a[0] + e.r[0] * t, e.a[1] + e.r[1] * t]; for (let w = 15; w <= 175; w += 5) { const g = (w * Math.PI) / 180, u = [e.r[0] * Math.cos(g) * s + e.n[0] * Math.sin(g), e.r[1] * Math.cos(g) * s + e.n[1] * Math.sin(g)], S = new Set(), q = [-u[1], u[0]]; let vor = 0; for (const [x, y, h] of P) { const dx = x - a[0], dy = y - a[1], l = dx * u[0] + dy * u[1]; if (l < .05 || l > b * .95 || h < .2 || h > 1.95) continue; const d = dx * q[0] + dy * q[1]; if (Math.abs(d) < .06) S.add(Math.floor(l / .1) * 40 + Math.floor(h / .15)); } const voll = S.size / (Math.max(1, Math.round(b * .9 / .1)) * 12); if (!best || voll > best.voll) best = { voll, a, u, q, b }; } }
+export function tuerblaetter(P, r) {
+  const B = []; for (const [nr, o] of r.oeff.entries()) { if (o.art !== "tuer") continue; const e = kante(r.p, o.wand), b = o.bis - o.von; let best = null;
+    for (const [t, s] of [[o.von, 1], [o.bis, -1]]) { const a = [e.a[0] + e.r[0] * t, e.a[1] + e.r[1] * t]; for (let w = 15; w <= 175; w += 5) { const g = (w * Math.PI) / 180, u = [e.r[0] * Math.cos(g) * s + e.n[0] * Math.sin(g), e.r[1] * Math.cos(g) * s + e.n[1] * Math.sin(g)], S = new Set(), q = [-u[1], u[0]]; let vor = 0; for (const [x, y, h] of P) { const dx = x - a[0], dy = y - a[1], l = dx * u[0] + dy * u[1]; if (l < .05 || l > b * .95 || h < .2 || h > 1.95) continue; const d = dx * q[0] + dy * q[1]; if (Math.abs(d) < .06) S.add(Math.floor(l / .1) * 40 + Math.floor(h / .15)); } const voll = S.size / (Math.max(1, Math.round(b * .9 / .1)) * 12); if (!best || voll > best.voll) best = { voll, a, u, q, b, nr }; } }
     if (best?.voll > .6) B.push(best); }
   return B;
 }

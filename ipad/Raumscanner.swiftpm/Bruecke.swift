@@ -33,7 +33,7 @@ final class Bruecke: NSObject, ObservableObject, WKScriptMessageHandlerWithReply
         case "start": kamera = true; messung.start(neu: d["neu"] as? Bool ?? false, netzNeu: d["netzNeu"] as? Bool ?? false); replyHandler(true, nil)
         case "takt": messung.takt = d["an"] as? Bool ?? false; messung.scharf = messung.takt && d["scharf"] as? Bool ?? false; replyHandler(true, nil)
         case "halt": messung.halt(); replyHandler(true, nil)
-        case "waende": messung.zeichne(d); messung.punkte(d["punkte"] as? [[Double]] ?? []); replyHandler(true, nil)
+        case "waende": messung.zeichne(d); messung.punkte(d["punkte"] as? [[Double]] ?? [], an: d["an"] as? Int ?? -1); replyHandler(true, nil)
         case "flaechen": replyHandler(messung.flaechen(), nil)
         case "code": messung.suchtCode = d["an"] as? Bool ?? false; replyHandler(true, nil)
         case "foto": messung.fotografiere { replyHandler($0, nil) }

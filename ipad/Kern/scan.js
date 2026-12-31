@@ -32,7 +32,7 @@ function loese(n, zeilen) { // kleinste Quadrate über Normalgleichungen; zeilen
 /** Punkte entzerren: Drift verteilen, rechtwinklig ausrichten, gemessene Maße exakt einhalten, Räume aneinander anpassen. */
 export function entzerre(scan) {
   const drift = (q) => (scan.runde?.weg ? [q[0] - (scan.runde.dx * Math.min(q[2] ?? 0, scan.runde.weg)) / scan.runde.weg, q[1] - (scan.runde.dy * Math.min(q[2] ?? 0, scan.runde.weg)) / scan.runde.weg] : [q[0], q[1]]);
-  const R = (scan.raeume ?? []).filter((r) => r.p?.length > 2).map(ordne).map((r) => ({ lidar: !!r.lidar, offen: r.offen, name: r.name || "Raum", h: r.h || 2.5, mess: r.mess ?? {}, p: r.p.map(drift), oeff: (r.oeff ?? []).map((o) => ({ ...o, a: drift(o.a), b: drift(o.b) })), moebel: (r.moebel ?? []).map((m) => ({ ...m, a: drift(m.a), b: drift(m.b), c: m.c && drift(m.c) })) }));
+  const R = (scan.raeume ?? []).filter((r) => r.p?.length > 2).map(ordne).map((r) => ({ lidar: !!r.lidar, farben: r.farben, offen: r.offen, name: r.name || "Raum", h: r.h || 2.5, mess: r.mess ?? {}, p: r.p.map(drift), oeff: (r.oeff ?? []).map((o) => ({ ...o, a: drift(o.a), b: drift(o.b) })), moebel: (r.moebel ?? []).map((m) => ({ ...m, a: drift(m.a), b: drift(m.b), c: m.c && drift(m.c) })) }));
   if (!R.length) return [];
   const viertel = (w) => w - Math.round(w / (Math.PI / 2)) * (Math.PI / 2), alle = R.flatMap((r) => r.p.map((_, i) => { const e = kante(r.p, i); return [Math.atan2(e.r[1], e.r[0]), e.l]; }));
   const nahe = (w) => alle.filter(([v]) => Math.abs(viertel(v - w)) < .14), stimmen = (w) => nahe(w).reduce((s, [v, l]) => s + l * (1 - Math.abs(viertel(v - w))), 0);
@@ -134,6 +134,8 @@ function vereinfache(r, D, hinweise) {
   return stuecke;
 }
 /** Aus dem Scan den Plan für Zeichenbrett und Revit machen. */
+/** Gescannte Farben als Kürzel im Plan: „FAFAFA/8C5F3E“, leer wenn nichts gemessen ist */
+const hex = (...F) => (F.some(Boolean) ? [F.map((f) => (f ? f.map((v) => Math.max(0, Math.min(255, Math.round(v))).toString(16).padStart(2, "0")).join("").toUpperCase() : "")).join("/")] : []);
 export function planAus(scan) {
   const R = entzerre(scan), hinweise = [], D = scan.aussen > 0 ? scan.aussen : .365;
   if (!R.length) return null;
@@ -167,7 +169,7 @@ export function planAus(scan) {
     if (!id) { hinweise.push(`${o.art === "tuer" ? "Eine Tür" : "Ein Fenster"} in ${r.name} passt zu keiner Wand.`); continue; }
     const L = o.art === "tuer" ? tueren : fenster;
     if (L.some((q) => q[0] === id && Math.abs(q[1] - t) < .5)) continue; // von beiden Seiten gescannt
-    L.push(o.art === "tuer" ? [id, z(t), z(o.breite), "li"] : [id, z(t), z(o.breite), z(o.bruestung ?? .9), z(o.hoch ?? 1.26)]);
+    L.push(o.art === "tuer" ? [id, z(t), z(o.breite), "li", "", ...hex(o.farbe?.blatt ?? o.farbe?.rahmen, o.farbe?.rahmen)] : [id, z(t), z(o.breite), z(o.bruestung ?? .9), z(o.hoch ?? 1.26), ...hex(o.farbe?.rahmen)]);
   }
   const ohne = R.filter((r) => r.p.length === 4 ? !((r.mess[0] || r.mess[2]) && (r.mess[1] || r.mess[3])) : !Object.keys(r.mess).length).map((r) => r.name);
   const grob = ohne.filter((n) => !R.find((r) => r.name === n).lidar), fein = ohne.filter((n) => !grob.includes(n) && !Object.keys(R.find((r) => r.name === n).mess).length); if (grob.length) hinweise.push(`Ohne Kontrollmaß, einige Zentimeter ungenau: ${grob.join(", ")}.`); if (fein.length) hinweise.push(`Kein Kontrollmaß: ${fein.join(", ")}. Miss eine Wand nach, dann ist auch der Maßstab sicher.`);
@@ -179,6 +181,6 @@ export function planAus(scan) {
   const netze = {}, moebel = R.flatMap((r, ri) => r.moebel.map((m, mi) => { const k = m.netz && (typeof m.netz === "string" ? m.netz : `${ri}-${mi}`); if (k) netze[k] = m.netz; return [m.art, z(m.x - x0), z(m.y - y0), m.b, m.t, m.w, ...(m.hm || k ? [m.hm ?? 0] : []), ...(k ? [k] : [])]; }));
   return { hinweise: [...new Set(hinweise)], raeume: R, zwischen, netze, plan: { ...(moebel.length && { moebel, moebelAus: scan.zeigen !== "moebel" }),
     titel: scan.titel || "Bestand", h: z(h), aussen: { p: kontur.map((q) => [z(q[0] - x0), z(q[1] - y0)]), d: D },
-    innen: innen.map((w) => [z(w[0] - x0), z(w[1] - y0), z(w[2] - x0), z(w[3] - y0), z(w[4])]), tueren, fenster, raeume: R.map((r) => { const m = mitte(r.p); return [r.name, z(m[0] - x0), z(m[1] - y0)]; }),
+    innen: innen.map((w) => [z(w[0] - x0), z(w[1] - y0), z(w[2] - x0), z(w[3] - y0), z(w[4])]), tueren, fenster, raeume: R.map((r) => { const m = mitte(r.p); return [r.name, z(m[0] - x0), z(m[1] - y0), ...hex(r.farben?.wand, r.farben?.boden)]; }),
     tragend: [...kontur.map((_, i) => "a" + i), ...innen.flatMap((w, i) => (w[4] >= .17 ? ["i" + i] : []))] } };
 }

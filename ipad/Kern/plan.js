@@ -15,6 +15,7 @@ export const flaeche = (a) => a.toFixed(2).replace(".", ",") + " m²";
 /** Rohdaten prüfen und in eine einheitliche Form bringen. Gibt null zurück, wenn nichts Zeichenbares da ist. */
 export function lesen(roh) {
   const z = (v, sonst) => (Number.isFinite(+v) && v !== null && v !== "" ? +v : sonst);
+  const f_ = (v) => (/^([0-9A-F]{6})?(\/([0-9A-F]{6})?)?$/i.test(v ?? "") && v ? [v] : []); // gescannte Farbe
   if (!roh || typeof roh !== "object") return null;
   const p = { titel: String(roh.titel ?? "Grundriss"), h: z(roh.h, 2.75), aussen: null, innen: [], tueren: [], fenster: [], raeume: [], frage: [] };
   const punkte = (roh.aussen?.p ?? []).filter((q) => q?.length > 1).map((q) => [z(q[0], 0), z(q[1], 0)]);
@@ -22,9 +23,9 @@ export function lesen(roh) {
   for (const w of roh.innen ?? []) if (w?.length >= 4) p.innen.push([z(w[0], 0), z(w[1], 0), z(w[2], 0), z(w[3], 0), z(w[4], 0.115), w[5] || ""]);
   if (!p.aussen && !p.innen.length) return null;
   const gibt = (id) => (/^a\d+$/.test(id) ? p.aussen && +id.slice(1) < p.aussen.p.length : /^i\d+$/.test(id) && +id.slice(1) < p.innen.length);
-  for (const t of roh.tueren ?? []) if (gibt(t?.[0])) p.tueren.push([t[0], z(t[1], 1), z(t[2], 0.885), t[3] === "re" ? "re" : "li", t[4] === "aussen" ? "aussen" : ""]);
-  for (const f of roh.fenster ?? []) if (gibt(f?.[0])) p.fenster.push([f[0], z(f[1], 1), z(f[2], 1.26), z(f[3], 0.9), z(f[4], 1.26)]);
-  for (const r of roh.raeume ?? []) if (r?.length > 2) p.raeume.push([String(r[0]), z(r[1], 0), z(r[2], 0)]);
+  for (const t of roh.tueren ?? []) if (gibt(t?.[0])) p.tueren.push([t[0], z(t[1], 1), z(t[2], 0.885), t[3] === "re" ? "re" : "li", t[4] === "aussen" ? "aussen" : "", ...f_(t[5])]);
+  for (const f of roh.fenster ?? []) if (gibt(f?.[0])) p.fenster.push([f[0], z(f[1], 1), z(f[2], 1.26), z(f[3], 0.9), z(f[4], 1.26), ...f_(f[5])]);
+  for (const r of roh.raeume ?? []) if (r?.length > 2) p.raeume.push([String(r[0]), z(r[1], 0), z(r[2], 0), ...f_(r[3])]);
   for (const f of roh.frage ?? []) if (f?.length > 1) p.frage.push([z(f[0], 0), z(f[1], 0), String(f[2] ?? "?")]);
   if (Array.isArray(roh.tragend)) p.tragend = roh.tragend.filter(gibt);
   const mo = (roh.moebel ?? []).filter((m) => m?.length > 4 && m[3] > 0 && m[4] > 0).map((m) => [String(m[0]), z(m[1], 0), z(m[2], 0), z(m[3], 1), z(m[4], .6), z(m[5], 0), ...(m[6] > 0 || m[7] ? [z(m[6], 0)] : []), ...(m[7] ? [String(m[7])] : [])]);

@@ -38,8 +38,8 @@ export class Durchgang {
   /** Alles genau nachmessen. p: grobe Ecken, boden: Welthöhe, decke: Höhe über dem Boden oder null */
   vermiss(p, boden, decke) {
     p = p.map((q) => [q[0], q[1]]); const bo = this.flaeche(p, boden, .15), b0 = bo?.z ?? boden, de = decke ? this.flaeche(p, boden + decke, .2) : null, h = de ? de.z - b0 : decke; let w = [];
-    for (let lauf = 0; lauf < 3; lauf++) { w = this.waende(p, b0, h ?? 2.2, lauf ? .09 : .14); p = schnitt(p, w); }
-    const O = this.oeffnungen(p, b0, h ?? 2.4); return { p, h: h ?? null, boden: b0, bodenGut: !!bo, deckeGut: !!de, uneben: { boden: bo?.uneben ?? null, decke: de?.uneben ?? null }, waende: w.map((e, i) => ({ ...e, ...O[i] })), oeff: O.flatMap((e, i) => e.oeff.map((x) => ({ ...x, wand: i }))) };
+    for (let lauf = 0; lauf < 3; lauf++) { w = this.waende(p, b0, h ?? 2.2, lauf ? .09 : .14); p = schnitt(p, w); if (lauf) p = this.stufenlage(p, w, b0, h ?? 2.4); }
+    const O = this.oeffnungen(p, b0, h ?? 2.4), unklar = this.raum.belege({ p, boden: b0, decke: h ?? 2.4 }).pruefe(p).stellen, dicht = this.eckSicht(p, b0, h ?? 2.4); return { unklar: unklar.filter((x) => x.art !== "ecke" || !dicht[x.nr]), p, h: h ?? null, boden: b0, bodenGut: !!bo, deckeGut: !!de, uneben: { boden: bo?.uneben ?? null, decke: de?.uneben ?? null }, waende: w.map((e, i) => ({ ...e, ...O[i] })), oeff: O.flatMap((e, i) => e.oeff.map((x) => ({ ...x, wand: i }))) };
   }
   waende(p, boden, h, weit) { // je 10-cm-Spalte die hinterste deutliche Fläche, dann eine Gerade durch die Spalten
     const E = p.map((_, i) => kante(p, i)), B = Math.round(weit / .005), S = E.map((e) => new Map());
@@ -78,11 +78,28 @@ export class Durchgang {
       return { deckung: gesehen / N, oeff, luecken };
     });
   }
+  /** Kurze Seite eines Absatzes, die selbst kaum zu messen war: Ihre Lage ist dort, wo die vordere Fläche aufhört. */
+  stufenlage(p, w, boden, h) {
+    const n = p.length, E = p.map((_, i) => kante(p, i)); for (let i = 0; i < n; i++) {
+      const v = E[(i + n - 1) % n], e = E[i], x = E[(i + 1) % n]; if (e.l > .7 || (w[i].spalten > 2 && w[i].streu < .012) || v.r[0] * x.r[0] + v.r[1] * x.r[1] < .99) continue; const vorn = e.r[0] * v.n[0] + e.r[1] * v.n[1] > 0 ? x : v, ende = vorn === v ? 1 : -1, ecke = vorn === v ? e.a : e.b, H = new Map(); // geht es nach innen, steht die nächste Wand vor
+      this.jeder((a, b, z) => { if (z - boden < .4 || z - boden > h - .05) return; const dx = a - ecke[0], dy = b - ecke[1]; if (Math.abs(dx * vorn.n[0] + dy * vorn.n[1]) > .025) return; const u = ende * (dx * vorn.r[0] + dy * vorn.r[1]); if (u > -.3 && u < .16) { const k = Math.round(u / .01); H.set(k, (H.get(k) ?? 0) + 1); } });
+      const voll = median([...H].filter(([k]) => k < 0).map(([, c]) => c)); if (!voll || voll < 4 || H.size < 6) continue; let k = -30, letzte = null; for (; k <= 16; k++) if (((H.get(k - 1) ?? 0) + (H.get(k) ?? 0) + (H.get(k + 1) ?? 0)) / 3 > .4 * voll) letzte = k; if (letzte === null || letzte > 14) continue; const u = ende * letzte * .01; if (Math.abs(u) < .004) continue;
+      const m = [vorn.r[0] * u, vorn.r[1] * u]; p = p.map((q, k) => (k === i || k === (i + 1) % n ? [q[0] + m[0], q[1] + m[1]] : q)); }
+    return p;
+  }
+  /** Je Ecke: Liegen auf beiden Wänden bis dicht an die Ecke genug Messpunkte? */
+  eckSicht(p, boden, h) {
+    const E = p.map((_, i) => kante(p, i)), S = E.map(() => [new Map(), new Map()]); this.jeder((x, y, z) => { const H = z - boden; if (H < .3 || H > h - .03) return; for (let i = 0; i < E.length; i++) { const e = E[i], dx = x - e.a[0], dy = y - e.a[1], d = dx * e.n[0] + dy * e.n[1]; if (d > .03 || d < -.03) continue; const u = dx * e.r[0] + dy * e.r[1]; if (u < .04 || u > e.l - .04) continue; for (const [q, t] of [[0, u], [1, e.l - u]]) if (t < .34) { const k = Math.floor((t - .04) / .05); S[i][q].set(k, (S[i][q].get(k) ?? 0) + 1); } } });
+    const gut = (i, q) => { const m = Math.max(1, Math.min(6, Math.round((E[i].l - .08) / .05))); return [...S[i][q].values()].filter((n) => n > 3).length >= Math.ceil(m / 2); }; return p.map((_, i) => [[(i + p.length - 1) % p.length, 1], [i, 0]].every(([k, q]) => E[k].l < .2 || gut(k, q)));
+  }
+  genugWeg(p) { const X = p.map((q) => q[0]), Y = p.map((q) => q[1]); return this.umkreis() >= Math.min(.9, .22 * Math.hypot(Math.max(...X) - Math.min(...X), Math.max(...Y) - Math.min(...Y))); }
+  /** Wie weit lagen die Standorte auseinander? */
+  umkreis() { const X = this.teile.map((s) => s.o[0]), Y = this.teile.map((s) => s.o[1]), weit = (L) => (L.length ? anteil(L, .95) - anteil(L, .05) : 0); return Math.hypot(weit(X), weit(Y)); }
   /** Reicht dieser Durchgang? Liste der Dinge, die noch fehlen, sonst leer. */
   fehlt(m) {
     const L = []; if (this.n < 40) L.push("Noch zu wenig gesehen."); if (this.weg < 1.2) L.push("Geh beim Scannen durch den Raum, nicht nur drehen."); if (!m) return L;
     if (!m.bodenGut) L.push("Der Boden fehlt."); if (m.h && !m.deckeGut) L.push("Die Decke fehlt.");
-    m.waende.forEach((w, i) => { const l = kante(m.p, i).l; if (w.streu === null || (l > .5 && w.belegt < .3)) L.push(`Wand ${i + 1} ist kaum gemessen.`); else if (w.deckung < .7) L.push(`Von Wand ${i + 1} fehlen ${Math.round((1 - w.deckung) * 100)} %.`); else if (w.streu > .02) L.push(`Wand ${i + 1} ist unruhig gemessen.`); }); return L;
+    for (const x of m.unklar ?? []) if (x.art !== "wand") L.push(x.text); if (!this.genugWeg(m.p)) L.push("Du standest fast nur an einer Stelle. Geh zu mindestens zwei Seiten des Raums."); m.waende.forEach((w, i) => { const l = kante(m.p, i).l; if (w.streu === null || (l > .5 && w.belegt < .3)) L.push(`Wand ${i + 1} ist kaum gemessen.`); else if (w.deckung < .7) L.push(`Von Wand ${i + 1} fehlen ${Math.round((1 - w.deckung) * 100)} %.`); else if (w.streu > .02) L.push(`Wand ${i + 1} ist unruhig gemessen.`); }); return L;
   }
 }
 /** Zwei Stufen statt einer Geraden? Beide Seiten müssen mindestens 30 cm lang und in sich ruhig sein. */
@@ -121,11 +138,12 @@ export function vergleiche(A, B) {
 export function ergebnis(M) {
   let best = null; for (let i = 0; i < M.length; i++) for (let j = i + 1; j < M.length; j++) { const v = vergleiche(M[i], M[j]), s = v.zeilen.reduce((a, z) => a + (z.b == null || z.a == null ? 5 : z.ab / z.tol), 0) + (v.form ? 0 : 1e3) + v.gruende.length * 10; if (!best || s < best.s) best = { s, i, j, v }; }
   if (!best) return null; const { v, i, j } = best, A = M[i], B = M[j]; if (!v.form) return { ...best, raum: null };
-  const n = A.p.length, m = (a, b) => (a + b) / 2, p = A.p.map((q, k) => [m(q[0], v.p[k][0]), m(q[1], v.p[k][1])]);
-  const oeff = v.paare.map(([a, b]) => { const x = A.oeff[a], y = B.oeff[b], sx = x.sicht ?? [1, 1], sy = y.sicht ?? [1, 1], kx = x.kamera ?? {}, ky = y.kamera ?? {}, nimm = (q, k) => (kx[k]?.gut && !ky[k]?.gut ? x[k] : ky[k]?.gut && !kx[k]?.gut ? y[k] : sx[q] && !sy[q] ? x[k] : sy[q] && !sx[q] ? y[k] : m(x[k], y[k])), sicher = (k) => !!(kx[k]?.gut || ky[k]?.gut), von = nimm(0, "von"), bis = nimm(1, "bis"); return { art: x.art, wand: x.wand, von, bis, breite: bis - von, unten: nimm(2, "unten"), oben: nimm(2, "oben"), foto: x.foto ?? y.foto, kamera: ["von", "bis", "oben", ...(x.art === "fenster" ? ["unten"] : [])].filter(sicher), rand: x.rand || y.rand, echo: m(x.echo, y.echo), scharf: (x.scharf && y.scharf) || (sicher("von") && sicher("bis")) }; });
+  const n = A.p.length, m = (a, b) => (a + b) / 2, roh = A.p.map((q, k) => [m(q[0], v.p[k][0]), m(q[1], v.p[k][1])]);
+  const oeff0 = v.paare.map(([a, b]) => { const x = A.oeff[a], y = B.oeff[b], sx = x.sicht ?? [1, 1], sy = y.sicht ?? [1, 1], kx = x.kamera ?? {}, ky = y.kamera ?? {}, nimm = (q, k) => (kx[k]?.gut && !ky[k]?.gut ? x[k] : ky[k]?.gut && !kx[k]?.gut ? y[k] : sx[q] && !sy[q] ? x[k] : sy[q] && !sx[q] ? y[k] : m(x[k], y[k])), sicher = (k) => !!(kx[k]?.gut || ky[k]?.gut), von = nimm(0, "von"), bis = nimm(1, "bis"); return { art: x.art, wand: x.wand, von, bis, breite: bis - von, unten: nimm(2, "unten"), oben: nimm(2, "oben"), foto: x.foto ?? y.foto, ...((x.farbe || y.farbe) && { farbe: { rahmen: x.farbe?.rahmen ?? y.farbe?.rahmen ?? null, blatt: x.farbe?.blatt ?? y.farbe?.blatt ?? null } }), kamera: ["von", "bis", "oben", ...(x.art === "fenster" ? ["unten"] : [])].filter(sicher), rand: x.rand || y.rand, echo: m(x.echo, y.echo), scharf: (x.scharf && y.scharf) || (sicher("von") && sicher("bis")) }; });
+  const { p, oeff, begradigt } = begradige({ p: roh, oeff: oeff0 }, A, B, v.v), unklar = A === B ? A.unklar ?? [] : [...(A.unklar ?? [])].filter((x) => (B.unklar ?? []).some((y) => Math.hypot(x.x[0] - y.x[0], x.x[1] - y.x[1]) < .5));
   const luecken = A.waende.flatMap((w, k) => w.luecken.filter((a) => B.waende[(k + v.v) % n].luecken.some((b) => Math.min(a.bis, b.bis) - Math.max(a.von, b.von) > .15 && Math.min(a.oben, b.oben) - Math.max(a.unten, b.unten) > .15)).map((x) => ({ ...x, wand: k })));
   const fragen = [...luecken.map((x) => ({ ...x, art: "luecke" })), ...oeff.flatMap((x, k) => (x.echo < .25 || x.rand || !x.scharf ? [{ art: "oeffnung", nr: k, wand: x.wand, von: x.von, bis: x.bis, unten: x.unten, oben: x.oben, grund: x.rand ? "ecke" : x.echo < .25 ? "echo" : "unscharf" }] : []))];
-  return { ...best, fragen, einmal: v.einmal.map((o) => ({ ...o })), raum: { p, stufen: v.stufen, h: A.h && B.h ? m(A.h, B.h) : A.h ?? B.h, boden: m(A.boden, B.boden), oeff, luecken, zweifel: zusammen(A, B, v.v), schnitt: A.schnitt ?? B.schnitt } };
+  return { ...best, fragen, einmal: v.einmal.map((o) => ({ ...o })), raum: { p, farben: A.farben ?? B.farben, begradigt, unklar, stufen: v.stufen, h: A.h && B.h ? m(A.h, B.h) : A.h ?? B.h, boden: m(A.boden, B.boden), oeff, luecken, zweifel: zusammen(A, B, v.v), schnitt: A.schnitt ?? B.schnitt } };
 }
 /** Zweifel beider Durchgänge. Was nur an der Aufnahme lag, zählt erst, wenn es beide Male so war. Die Mitte der Wand dient als Anker, falls sich Nummern noch ändern. */
 const zusammen = (A, B, v) => A.p.flatMap((_, i) => { const e = kante(A.p, i), a = A.zweifel?.[i] ?? [], b = B.zweifel?.[(i + v) % A.p.length] ?? [], L = a.filter((x) => ["davor", "zweite", "lot"].includes(x.art) || b.some((y) => y.art === x.art)); for (const y of b) if (["davor", "zweite", "lot"].includes(y.art) && !L.some((x) => x.art === y.art)) L.push(y); return L.length ? [{ mitte: [(e.a[0] + e.b[0]) / 2, (e.a[1] + e.b[1]) / 2], L }] : []; });
@@ -133,8 +151,17 @@ const zusammen = (A, B, v) => A.p.flatMap((_, i) => { const e = kante(A.p, i), a
 export const kontrolle = (ist, scan) => { const ab = ist - scan, tol = Math.max(.02, scan * .006); return { ab, tol, gut: Math.abs(ab) <= tol }; };
 /** Raum im Format des Revit-Assistenten. m: Ergebnis aus vermiss() oder ergebnis().raum */
 export function alsRaum(m, name) {
-  const z = (v) => Math.round(v * 1e4) / 1e4; return { name, lidar: true, gelb: 0, h: z(m.h ?? 2.5), hs: m.h ? z(m.h) : null, p: m.p.map((q) => [z(q[0]), z(q[1]), 0]), mess: {}, moebel: [],
-    oeff: m.oeff.map((o) => { const e = kante(m.p, o.wand), pt = (t) => [z(e.a[0] + e.r[0] * t), z(e.a[1] + e.r[1] * t), 0]; return { art: o.art, k: o.wand, a: pt(o.von), b: pt(o.bis), br: Math.round(o.breite * 200) / 200, hoch: Math.round((o.oben - o.unten) * 200) / 200, ...(o.art === "fenster" && { bruestung: Math.round(o.unten * 200) / 200 }) }; }) };
+  const z = (v) => Math.round(v * 1e4) / 1e4; return { name, lidar: true, gelb: 0, h: z(m.h ?? 2.5), hs: m.h ? z(m.h) : null, p: m.p.map((q) => [z(q[0]), z(q[1]), 0]), mess: {}, moebel: [], ...(m.farben && { farben: m.farben }),
+    oeff: m.oeff.map((o) => { const e = kante(m.p, o.wand), pt = (t) => [z(e.a[0] + e.r[0] * t), z(e.a[1] + e.r[1] * t), 0]; return { art: o.art, k: o.wand, a: pt(o.von), b: pt(o.bis), br: Math.round(o.breite * 200) / 200, hoch: Math.round((o.oben - o.unten) * 200) / 200, ...(o.farbe && { farbe: o.farbe }), ...(o.art === "fenster" && { bruestung: Math.round(o.unten * 200) / 200 }) }; }) };
+}
+
+/** Schiefe jeder Wand gegen die Hauptrichtung des Raums, im Bogenmaß */
+export function schiefe(p) { const v = (w) => w - Math.round(w / (Math.PI / 2)) * (Math.PI / 2), E = p.map((_, i) => { const e = kante(p, i); return [Math.atan2(e.r[1], e.r[0]), e.l]; }), g0 = E.reduce((a, b) => (b[1] > a[1] ? b : a))[0]; let g = g0; for (let k = 0; k < 3; k++) { let s = 0, t = 0; for (const [w, l] of E) { const d = v(w - g); if (Math.abs(d) < .07) { s += d * l; t += l; } } g += t ? s / t : 0; } return E.map(([w]) => v(w - g)); }
+/** Messfehler machen Wände leicht schief. Schief bleibt eine Wand nur, wenn zwei Durchgänge dieselbe Schiefe zeigen; große Schiefen bleiben immer stehen und werden angezweifelt. */
+function begradige(m, A, B, v) {
+  const n = m.p.length, a = schiefe(A.p), b = schiefe(B.p), g = []; let r = { p: m.p, oeff: m.oeff };
+  schiefe(m.p).forEach((w, i) => { const x = a[i], y = b[(i + v) % n], echt = A !== B && Math.abs(x - y) < .0045; if (Math.abs(w) < 1e-5 || Math.abs(w) > .05 || echt) return; const l = kante(r.p, i).l, k = -Math.tan(w); r = wandAuf(r, i, -k * l / 2, k); if (Math.abs(w) > .0087) g.push({ wand: i, grad: Math.abs(w) * 180 / Math.PI }); });
+  return { ...r, begradigt: g };
 }
 
 // ---------------------------------------------------------------- Wände anzweifeln und berichtigen
@@ -182,7 +209,8 @@ export function zielpunkt(T, w, h, M, P) {
 export function nachPunkten(m, Z, nur = null) {
   const je = new Map(); for (const z of Z) { let b = null; m.p.forEach((_, i) => { if (nur !== null && i !== nur) return; const e = kante(m.p, i), dx = z.x - e.a[0], dy = z.y - e.a[1], u = dx * e.r[0] + dy * e.r[1], d = dx * e.n[0] + dy * e.n[1]; if (u < -.1 || u > e.l + .1 || Math.abs(d) > .95 || z.nx * e.n[0] + z.ny * e.n[1] < .9) return; if (!b || Math.abs(d) < Math.abs(b.d)) b = { i, u, d, s: Math.atan2(z.nx * e.r[0] + z.ny * e.r[1], z.nx * e.n[0] + z.ny * e.n[1]) }; }); if (b) (je.get(b.i) ?? je.set(b.i, []).get(b.i)).push(b); }
   const wege = []; for (const [i, L] of je) { const U = L.map((q) => q.u), weit = Math.max(...U) - Math.min(...U); let a = median(L.map((q) => q.d)), b = 0; if (weit > .5) { const mu = U.reduce((s, v) => s + v) / U.length, md = L.reduce((s, q) => s + q.d, 0) / L.length; b = L.reduce((s, q) => s + (q.u - mu) * (q.d - md), 0) / L.reduce((s, q) => s + (q.u - mu) ** 2, 0); if (Math.abs(b) < .004) b = 0; a = b ? md - b * mu : a; } const rest = Math.max(...L.map((q) => Math.abs(q.d - a - b * q.u))), schief = weit > .5 && Math.abs(Math.atan(b) + median(L.map((q) => q.s))) > .07; // Punkte auf verschiedenen Flächen, etwa Schrank und Wand, ergäben eine schiefe Wand
-    wege.push({ uneinig: rest > .025 || schief || Math.abs(b) > .2, wand: i, a, b, d: L.reduce((s, q) => (Math.abs(q.d) > Math.abs(s) ? q.d : s), 0), punkte: L.length }); }
+    const wd = m.waende?.[i], davor = median(L.map((q) => q.d)) > .1 && wd?.belegt > .5 && wd.streu < .015; // vor einer gut gemessenen Wand kann keine Wand stehen, das ist ein Möbel oder ein Vorbau
+    wege.push({ davor, uneinig: davor || rest > .025 || schief || Math.abs(b) > .2, wand: i, a, b, d: L.reduce((s, q) => (Math.abs(q.d) > Math.abs(s) ? q.d : s), 0), punkte: L.length }); }
   for (const w of wege) if (!w.uneinig && Math.abs(w.d) > .008) m = wandAuf(m, w.wand, w.a, w.b); return { m, wege };
 }
 /** Hat sich die Welt seit dem Scan verschoben? Aus den übrigen Wänden den Versatz [x, y] schätzen; ohne zwei Richtungen bleibt er null. */

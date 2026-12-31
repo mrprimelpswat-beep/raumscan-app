@@ -54,3 +54,7 @@ svg.plan { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-se
 .wandfoto { display: block; width: 100%; max-height: 62vh; border-radius: 12px; background: var(--grund); touch-action: none; } .wandfoto .kasten { fill: #ffffff14; stroke: none; } .wandfoto .kante { stroke: #ff219e; stroke-width: 2.5; vector-effect: non-scaling-stroke; } .wandfoto .griff { stroke: transparent; stroke-width: 44; vector-effect: non-scaling-stroke; cursor: grab; }
 @media (max-width: 900px) { .links { width: 230px; } .kamera .rechts { width: 300px; } }
 .funk { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; } .funk:empty { display: none; } .haken { display: flex; align-items: center; gap: 12px; } .haken input { width: 26px; min-height: 26px; accent-color: var(--gruen); }
+
+.stelle { fill: none; stroke: var(--fehlt); stroke-width: .05; } @media (prefers-reduced-motion: no-preference) { .stelle { animation: stelle 1.6s ease-in-out infinite; } } @keyframes stelle { 50% { stroke-width: .09; } }
+.kamera button.rot { background: #c4116f; color: #fff; } .links button[hidden] { display: none; }
+.farben { display: grid; gap: 4px; } .farben label { display: flex; align-items: center; gap: 14px; min-height: 48px; } .farben input[type="color"] { width: 48px; height: 36px; padding: 2px; border: 1px solid var(--linie, #8886); border-radius: 10px; background: none; }

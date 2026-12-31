@@ -241,26 +241,27 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
     func zeichne(_ d: [String: Any]) {
         waende.childNodes.forEach { $0.removeFromParentNode() }
         guard let p = d["p"] as? [[Double]], let boden = d["boden"] as? Double, let h = d["h"] as? Double, p.count > 2 else { return }
-        let farben = d["farben"] as? [Int] ?? []
+        let farben = d["farben"] as? [Int] ?? [], ecken = d["ecken"] as? [Int] ?? []
         for i in p.indices {
             let a = p[i], b = p[(i + 1) % p.count], l = hypot(b[0] - a[0], b[1] - a[1])
             guard l > 0.02 else { continue }
             let farbe = (farben.indices.contains(i) && farben[i] == 1) ? UIColor(red: 0.2, green: 0.85, blue: 0.62, alpha: 1) : Self.fehlt
             for y in [boden, boden + h] { waende.addChildNode(stab(l, farbe, waagerecht: true, x: (a[0] + b[0]) / 2, y: y, z: -(a[1] + b[1]) / 2, w: atan2(b[1] - a[1], b[0] - a[0]))) }
-            waende.addChildNode(stab(h, farbe, waagerecht: false, x: a[0], y: boden + h / 2, z: -a[1], w: 0))
+            let fehlt = ecken.indices.contains(i) && ecken[i] == 0 // diese Ecke ist noch nicht gesehen: dick und pink
+            waende.addChildNode(stab(h, fehlt ? Self.fehlt : farbe, waagerecht: false, x: a[0], y: boden + h / 2, z: -a[1], w: 0, dick: fehlt ? 0.04 : 0.012))
         }
     }
-    /// Von Hand gesetzte Wandpunkte
-    func punkte(_ L: [[Double]]) {
+    /// Von Hand gesetzte Wandpunkte. Der gerade angezielte ist größer und pink, er lässt sich löschen.
+    func punkte(_ L: [[Double]], an: Int = -1) {
         marken.childNodes.forEach { $0.removeFromParentNode() }
-        for q in L where q.count == 3 {
-            let k = SCNSphere(radius: 0.035); k.firstMaterial?.diffuse.contents = UIColor.white; k.firstMaterial?.lightingModel = .constant; k.firstMaterial?.readsFromDepthBuffer = false
+        for (i, q) in L.enumerated() where q.count == 3 {
+            let k = SCNSphere(radius: i == an ? 0.05 : 0.035); k.firstMaterial?.diffuse.contents = i == an ? Self.fehlt : UIColor.white; k.firstMaterial?.lightingModel = .constant; k.firstMaterial?.readsFromDepthBuffer = false
             let n = SCNNode(geometry: k); n.position = SCNVector3(q[0], q[2], -q[1]); n.renderingOrder = 21; marken.addChildNode(n)
         }
     }
 
-    private func stab(_ l: Double, _ f: UIColor, waagerecht: Bool, x: Double, y: Double, z: Double, w: Double) -> SCNNode {
-        let k = SCNBox(width: waagerecht ? l : 0.012, height: waagerecht ? 0.012 : l, length: 0.012, chamferRadius: 0)
+    private func stab(_ l: Double, _ f: UIColor, waagerecht: Bool, x: Double, y: Double, z: Double, w: Double, dick: Double = 0.012) -> SCNNode {
+        let k = SCNBox(width: waagerecht ? l : dick, height: waagerecht ? dick : l, length: dick, chamferRadius: 0)
         k.firstMaterial?.diffuse.contents = f; k.firstMaterial?.lightingModel = .constant; k.firstMaterial?.readsFromDepthBuffer = false
         let n = SCNNode(geometry: k); n.position = SCNVector3(x, y, z); n.eulerAngles.y = Float(w); n.renderingOrder = 20 // über Netz und Streifen
         return n

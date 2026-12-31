@@ -1,5 +1,6 @@
 // Raumumriss aus Tiefenbildern: Wände, Boden und Decke von selbst finden. Meter; Plan x = Welt x, Plan y = -Welt z.
 // Gewertet wird nur der Streifen dicht unter der Decke: Dort stehen kaum Möbel, und Türen und Fenster enden darunter.
+import { Belege } from "./belege.js";
 const NX = 30, NY = 44, KORN = .05;
 const spitze = (H, von, bis, f = 2) => { let b = -1, w = 0; for (let i = von; i <= bis; i++) { let s = 0; for (let k = -f; k <= f; k++) s += H[i + k] ?? 0; if (s > w) { w = s; b = i; } } return b < 0 ? null : { i: b, w }; };
 
@@ -29,8 +30,12 @@ export class Raumbild {
 
   /** Aktueller Stand: { p: Ecken gegen den Uhrzeiger, sicher: je Wand wahr oder falsch, boden, decke } oder null. boden: Welthöhe aus dem AR-Bodentreffer, wenn bekannt */
   umriss(boden) { // erst die einfache Lösung; nur wenn sie nicht aufgeht, auch Knicke an Wandenden zulassen
-    const a = this.rechne(boden, false); return a?.dicht && a.sicher.every(Boolean) ? a : this.rechne(boden, true) ?? a;
+    const L = [this.rechne(boden, false)]; if (!(L[0]?.dicht && L[0].sicher.every(Boolean))) L.push(this.rechne(boden, true)); const K = L.filter(Boolean); if (!K.length) return null;
+    // Beide Vorschläge an den Messpunkten prüfen und nachbessern; der besser belegte gewinnt
+    const u = K[0], B = this.belege(u), V = K.map((k) => ({ k, ...B.verbessere(k.p) })).sort((x, y) => x.s - y.s)[0], e = B.pruefe(V.p);
+    return { ...V.k, p: V.p, sicher: e.waende.map((da, i) => da > .4 && e.durch[i] < .25), ecken: e.ecken, stellen: e.stellen, dicht: true, wert: V.s };
   }
+  belege({ p, boden, decke }) { return new Belege(this.w.map((q) => [q[0], q[1], q[2] - boden, q[3], q[4], q[6], q[7], q[8] - boden]), p, decke); }
   rechne(boden, knicke) {
     if (boden == null) { const s = this.auf.reduce((a, b) => a + b, 0); let i = 0; for (; i < 1200; i++) { let k = 0; for (let j = -2; j <= 2; j++) k += this.auf[i + j] ?? 0; if (k > s * .06) break; } const b = i < 1200 && spitze(this.auf, i, i + 6); if (!b) return null; boden = b.i / 100 - 6; }
     const f = Math.round((boden + 6) * 100), dk = spitze(this.ab, f + 190, Math.min(f + 450, 1190), 3); let decke = null;
