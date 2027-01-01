@@ -32,7 +32,7 @@ export class Farbraum {
 /** Datei ↔ Netz: "RN1\0", Zahl der Ecken, Zahl der Dreiecke, Ecken (float32), Dreiecke (uint32), Klassen (uint8), Farben (uint8, darf fehlen) */
 export function liesNetz(puffer) {
   const k = new Uint32Array(puffer, 0, 3), n = k[1], m = k[2]; if (k[0] !== 0x00314e52 || puffer.byteLength < 12 + n * 12 + m * 13) return null; let o = 12; const v = new Float32Array(puffer, o, n * 3); o += n * 12; const f = new Uint32Array(puffer, o, m * 3); o += m * 12; const kl = new Uint8Array(puffer, o, m); o += m;
-  return { v, f, k: kl, c: puffer.byteLength >= o + n * 3 ? new Uint8Array(puffer, o, n * 3) : new Uint8Array(n * 3).fill(150) };
+  return { v, f, k: kl, bunt: puffer.byteLength >= o + n * 3, c: puffer.byteLength >= o + n * 3 ? new Uint8Array(puffer, o, n * 3) : new Uint8Array(n * 3).fill(150) };
 }
 export function schreibNetz({ v, f, k, c }) { const n = v.length / 3, m = f.length / 3, b = new ArrayBuffer(12 + n * 12 + m * 13 + n * 3); new Uint32Array(b, 0, 3).set([0x00314e52, n, m]); new Float32Array(b, 12, n * 3).set(v); new Uint32Array(b, 12 + n * 12, m * 3).set(f); new Uint8Array(b, 12 + n * 12 + m * 12, m).set(k); new Uint8Array(b, 12 + n * 12 + m * 13, n * 3).set(c); return b; }
 /** Nur der Raum mit etwas Rand, Ecken im Raster `grob` zusammengelegt. */

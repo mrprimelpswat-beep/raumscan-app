@@ -8,13 +8,16 @@ final class Raumplan: NSObject, RoomCaptureSessionDelegate {
     private let sitzung: RoomCaptureSession, melde: ([String: Any]) -> Void
     private var fertig: (([String: Any]?) -> Void)?, zuletzt = 0.0, letzter: CapturedRoom?
     private(set) var laeuft = false
+    /// Sobald die Raumerkennung ihre eigene Kameraeinstellung gesetzt hat. Dabei geht die Tiefe verloren und muss neu eingeschaltet werden.
+    var gestartet: () -> Void = {}
+    private(set) var meldungen = 0, waende = 0
 
     init(_ ar: ARSession, melde: @escaping ([String: Any]) -> Void) {
         sitzung = RoomCaptureSession(arSession: ar); self.melde = melde
         super.init(); sitzung.delegate = self
     }
 
-    func start() { letzter = nil; laeuft = true; var c = RoomCaptureSession.Configuration(); c.isCoachingEnabled = false; sitzung.run(configuration: c) }
+    func start() { letzter = nil; laeuft = true; meldungen = 0; waende = 0; var c = RoomCaptureSession.Configuration(); c.isCoachingEnabled = false; sitzung.run(configuration: c) }
 
     /// Beendet den Raum, die Kamera läuft weiter. So liegt der nächste Raum im selben Koordinatensystem.
     func ende(_ f: @escaping ([String: Any]?) -> Void) {
@@ -28,10 +31,11 @@ final class Raumplan: NSObject, RoomCaptureSessionDelegate {
     func captureSession(_ session: RoomCaptureSession, didUpdate room: CapturedRoom) {
         DispatchQueue.main.async { [self] in
             guard laeuft else { return }
-            letzter = room; let t = CACurrentMediaTime(); guard t - zuletzt > 0.4 else { return }
+            letzter = room; meldungen += 1; waende = room.walls.count; let t = CACurrentMediaTime(); guard t - zuletzt > 0.4 else { return }
             zuletzt = t; melde(Self.werte(room).merging(["art": "raumplan"]) { a, _ in a })
         }
     }
+    func captureSession(_ session: RoomCaptureSession, didStartWith configuration: RoomCaptureSession.Configuration) { DispatchQueue.main.async { if self.laeuft { self.gestartet() } } }
     func captureSession(_ session: RoomCaptureSession, didProvide instruction: RoomCaptureSession.Instruction) {
         let t: String
         switch instruction {

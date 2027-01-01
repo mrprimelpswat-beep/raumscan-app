@@ -19,6 +19,7 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
     /// Beim Scannen scharfe Kamerabilder mitgeben, darin sucht der Messkern die Kanten von Türen und Fenstern.
     var scharf = false
     private var bildZuletzt = 0.0, bildLage: simd_float4x4?, vorher: (simd_float4x4, Double)?
+    private var feinZuletzt = 0.0
     private var zuletzt = 0.0, codeZuletzt = 0.0, laeuft = false, foto: ((CVPixelBuffer, ARCamera) -> Void)?
     private let arbeit = DispatchQueue(label: "messung", qos: .userInitiated), waende = SCNNode(), marken = SCNNode()
     private var beschaeftigt = false
@@ -38,26 +39,37 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
         if let f = ARWorldTrackingConfiguration.supportedVideoFormats.filter({ $0.framesPerSecond >= 30 && $0.imageResolution.width <= 1920 }).max(by: { $0.imageResolution.width * $0.imageResolution.height < $1.imageResolution.width * $1.imageResolution.height }) { c.videoFormat = f }
         plan.abbruch(); eigene = c
         bild.session.run(c, options: neu ? [.resetTracking, .removeExistingAnchors] : netzNeu ? [.resetSceneReconstruction] : [])
-        laeuft = true; planStufe = 0
+        laeuft = true; planStufe = 0; versuche = 0; tiefenbilder = 0; ablauf = []; startZeit = CACurrentMediaTime()
         if neu || netzNeu || fein == nil { fein = mitPlan ? Feinnetz() : nil }
-        if mitPlan, Raumplan.geht, Self.geht { plan.start(); planStufe = 1; planSeit = CACurrentMediaTime(); tiefeZuletzt = planSeit }
+        if mitPlan, Raumplan.geht, Self.geht { plan.gestartet = { [weak self] in self?.vermerk("Raumerkennung gestartet"); self?.tiefeAn() }; plan.start(); planStufe = 1; planSeit = CACurrentMediaTime(); tiefeZuletzt = planSeit }
         UIApplication.shared.isIdleTimerDisabled = true
     }
 
-    private var eigene: ARWorldTrackingConfiguration?
-    /// Bekommt die eigene Messung noch Tiefenbilder? Sonst erst die Kamera um Tiefe und Netz ergänzen, dann notfalls auf Apples Erkennung verzichten.
+    private var eigene: ARWorldTrackingConfiguration?, versuche = 0, tiefenbilder = 0, ablauf = [String]()
+    private func vermerk(_ t: String) { if ablauf.count < 12 { ablauf.append(String(format: "%.1f s: ", CACurrentMediaTime() - startZeit) + t) } }
+    private var startZeit = 0.0
+    /// Was wirklich gelaufen ist. Steht im Aufmaß, damit sich ein schlechter Scan erklären lässt.
+    func technik() -> [String: Any] { ["tiefenbilder": tiefenbilder, "planMeldungen": plan.meldungen, "planWaende": plan.waende, "ablauf": ablauf, "netzVoll": netzVoll, "netzBilder": netzBilder] }
+    private var netzBilder = 0, netzVoll = false
+
+    /// Apples Raumerkennung setzt beim Start ihre eigene Kameraeinstellung, und die Tiefe fällt weg. Darum danach Tiefe und Netz wieder einschalten, ohne etwas zurückzusetzen.
+    /// Erst mit ihrer Einstellung plus Tiefe, beim zweiten Mal mit der eigenen.
+    private func tiefeAn() {
+        guard planStufe == 1, laeuft else { return }
+        versuche += 1; planSeit = CACurrentMediaTime(); let s = bild.session
+        if versuche != 2, let k = s.configuration?.copy() as? ARWorldTrackingConfiguration {
+            let fehlte = !k.frameSemantics.contains(.sceneDepth)
+            k.frameSemantics.insert(.sceneDepth); if Self.netzGeht { k.sceneReconstruction = .meshWithClassification }
+            s.run(k); vermerk("Tiefe eingeschaltet, sie \(fehlte ? "fehlte" : "war an")")
+        } else if let c = eigene { s.run(c); vermerk("eigene Kameraeinstellung gesetzt") }
+    }
+    /// Bekommt die eigene Messung noch Tiefenbilder? Sonst neu einschalten, und erst nach drei Versuchen auf Apples Erkennung verzichten.
     private func wache() {
-        guard planStufe > 0, planStufe < 3 else { return }
-        let jetzt = CACurrentMediaTime(), s = bild.session
-        if planStufe == 1, jetzt - planSeit > 1 {
-            planStufe = 2; planSeit = jetzt
-            if let k = s.configuration as? ARWorldTrackingConfiguration, !k.frameSemantics.contains(.sceneDepth) || (Self.netzGeht && k.sceneReconstruction != .meshWithClassification) {
-                k.frameSemantics.insert(.sceneDepth); if Self.netzGeht { k.sceneReconstruction = .meshWithClassification }; s.run(k)
-            }
-        } else if planStufe == 2, jetzt - planSeit > 3, jetzt - tiefeZuletzt > 2.5 {
-            planStufe = 3; plan.abbruch(); if let c = eigene { s.run(c) }
-            melde(["art": "ohneplan"])
-        }
+        guard planStufe == 1 else { return }
+        let jetzt = CACurrentMediaTime(); guard jetzt - planSeit > 1.5, jetzt - tiefeZuletzt > 1.2 else { return }
+        if versuche < 3 { return tiefeAn() }
+        planStufe = 3; plan.abbruch(); if let c = eigene { bild.session.run(c) }
+        vermerk("Raumerkennung aus, keine Tiefe"); melde(["art": "ohneplan"])
     }
     /// Raum abschließen. Die Kamera läuft weiter, der nächste Raum liegt im selben Koordinatensystem.
     func planEnde(_ f: @escaping ([String: Any]?) -> Void) { planStufe = 0; plan.ende(f) }
@@ -76,7 +88,7 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
     func renderer(_ r: SCNSceneRenderer, updateAtTime time: TimeInterval) { DispatchQueue.main.async { [weak self] in if let self, self.laeuft, let f = self.bild.session.currentFrame { self.neuesBild(f) } } }
     private func neuesBild(_ frame: ARFrame) {
         guard frame.timestamp > bildstand else { return }
-        bildstand = frame.timestamp; if frame.sceneDepth != nil { tiefeZuletzt = CACurrentMediaTime() }; wache()
+        bildstand = frame.timestamp; if frame.sceneDepth != nil { tiefeZuletzt = CACurrentMediaTime(); tiefenbilder += 1 }; wache()
         let ruhig = verwackelt(frame) < 1.6
         if takt { streifen.simdPosition = simd_make_float3(frame.camera.transform.columns.3) }
         if let f = foto { foto = nil; f(frame.capturedImage, frame.camera) }
@@ -88,20 +100,24 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
                 DispatchQueue.main.async { self.beschaeftigt = false; if let t, self.suchtCode { self.melde(["art": "code", "text": t]) } }
             }
         }
-        guard takt, frame.timestamp - zuletzt > 0.15, !beschaeftigt else { return }
-        zuletzt = frame.timestamp
+        // Das 3D-Bild bekommt zehn Tiefenbilder je Sekunde, der Messkern in der Oberfläche jedes zweite
+        guard takt, frame.timestamp - feinZuletzt > 0.095, !beschaeftigt else { return }
+        feinZuletzt = frame.timestamp; let melden = frame.timestamp - zuletzt > 0.15
+        if melden { zuletzt = frame.timestamp } else if fein == nil || !ruhig { return }
         var m: [String: Any] = ["art": "tiefe", "zeit": frame.timestamp, "M": zahlen(frame.camera.transform), "lage": lage(frame.camera.trackingState), "licht": frame.lightEstimate?.ambientIntensity ?? 1000]
         let r = frame.camera.imageResolution, k = frame.camera.intrinsics
         m["K"] = [k[0][0], k[1][1], k[2][0], k[2][1]].map(Double.init); m["B"] = [r.width, r.height]
-        guard case .normal = frame.camera.trackingState, let t = frame.sceneDepth, let g = t.confidenceMap else { melde(m); return }
+        guard case .normal = frame.camera.trackingState, let t = frame.sceneDepth, let g = t.confidenceMap else { if melden { melde(m) }; return }
         beschaeftigt = true
-        let tiefe = t.depthMap, farbe = frame.capturedImage, bildNr = ruhig && lohnt(frame) ? UUID().uuidString.lowercased() : nil, netz = ruhig ? fein : nil, M = frame.camera.transform
+        let tiefe = t.depthMap, farbe = frame.capturedImage, bildNr = melden && ruhig && lohnt(frame) ? UUID().uuidString.lowercased() : nil, netz = ruhig ? fein : nil, M = frame.camera.transform
         arbeit.async { [self] in
             if let n = bildNr, let j = Ablage.jpeg(CIImage(cvPixelBuffer: farbe), 0.85), (try? j.write(to: Ablage.foto(n))) != nil { m["bild"] = n }
-            let (d, w, h) = Self.klein(tiefe, g)
-            m["w"] = w; m["h"] = h; m["T"] = d.base64EncodedString()
-            if let f = Self.farben(farbe, w, h) { m["F"] = f.base64EncodedString() }
-            DispatchQueue.main.async { if self.takt { self.melde(m) } }
+            if melden {
+                let (d, w, h) = Self.klein(tiefe, g)
+                m["w"] = w; m["h"] = h; m["T"] = d.base64EncodedString()
+                if let f = Self.farben(farbe, w, h) { m["F"] = f.base64EncodedString() }
+                let fertig = m; DispatchQueue.main.async { if self.takt { self.melde(fertig) } }
+            }
             if let n = netz { let (T, W, H) = Self.voll(tiefe, g), s = Float(W) / Float(r.width); if W > 0 { n.dazu(tiefe: T, farbe: Self.farben(farbe, W, H).map { [UInt8]($0) } ?? [], w: W, h: H, K: [k[0][0] * s, k[1][1] * s, k[2][0] * s, k[2][1] * s], M: M) } }
             DispatchQueue.main.async { self.beschaeftigt = false }
         }
@@ -186,6 +202,8 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
 
     // MARK: 3D-Netz: Erfasstes deckt die pinken Streifen ab
 
+    /// Was gerade angezielt ist, leuchtet orange: weder „fertig“ noch „fehlt“.
+    static let gewaehlt = UIColor(red: 1, green: 0.72, blue: 0.1, alpha: 1)
     /// Leuchtendes Pink kommt in Wohnungen und im Rohbau praktisch nicht vor.
     static let fehlt = UIColor(red: 1, green: 0.13, blue: 0.62, alpha: 1)
     private lazy var streifen: SCNNode = {
@@ -220,7 +238,7 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
     /// Alle Netzteile in einer Datei: "RN1", Zahl der Ecken und Dreiecke, Ecken in Weltmaß, Dreiecke, Klasse je Dreieck.
     func netz(nach u: URL, _ fertig: @escaping (Int) -> Void) {
         if let f = fein, laeuft {
-            fein = nil
+            fein = nil; netzBilder = f.bilder; netzVoll = f.voll
             return arbeit.async {
                 if f.bilder > 20, !f.voll {
                     let n = f.vereinfacht(Feinnetz.ohneKruemel(f.netz()))
@@ -294,15 +312,21 @@ final class Messung: NSObject, ARSessionDelegate, ARSCNViewDelegate {
 
     func zeichne(_ d: [String: Any]) {
         waende.childNodes.forEach { $0.removeFromParentNode() }
+        if let f = d["fang"] as? [Double], f.count == 4 { // hier rastet „Ecke setzen“ ein
+            let k = SCNSphere(radius: 0.03); k.firstMaterial?.diffuse.contents = Self.gewaehlt; k.firstMaterial?.lightingModel = .constant; k.firstMaterial?.readsFromDepthBuffer = false
+            let n = SCNNode(geometry: k); n.position = SCNVector3(f[0], f[2], -f[1]); n.renderingOrder = 22; waende.addChildNode(n)
+        }
         guard let p = d["p"] as? [[Double]], let boden = d["boden"] as? Double, let h = d["h"] as? Double, p.count > 2 else { return }
-        let farben = d["farben"] as? [Int] ?? [], ecken = d["ecken"] as? [Int] ?? []
+        let farben = d["farben"] as? [Int] ?? [], ecken = d["ecken"] as? [Int] ?? [], zielW = d["zielW"] as? Int ?? -1, zielE = d["zielE"] as? Int ?? -1
         for i in p.indices {
             let a = p[i], b = p[(i + 1) % p.count], l = hypot(b[0] - a[0], b[1] - a[1])
             guard l > 0.02 else { continue }
-            let farbe = (farben.indices.contains(i) && farben[i] == 1) ? UIColor(red: 0.2, green: 0.85, blue: 0.62, alpha: 1) : Self.fehlt
-            for y in [boden, boden + h] { waende.addChildNode(stab(l, farbe, waagerecht: true, x: (a[0] + b[0]) / 2, y: y, z: -(a[1] + b[1]) / 2, w: atan2(b[1] - a[1], b[0] - a[0]))) }
-            let fehlt = ecken.indices.contains(i) && ecken[i] == 0 // diese Ecke ist noch nicht gesehen: dick und pink
-            waende.addChildNode(stab(h, fehlt ? Self.fehlt : farbe, waagerecht: false, x: a[0], y: boden + h / 2, z: -a[1], w: 0, dick: fehlt ? 0.04 : 0.012))
+            let art = farben.indices.contains(i) ? farben[i] : 0, ziel = i == zielW // 2: noch nicht bestätigt, darum nur dünn und blass
+            let farbe = ziel ? Self.gewaehlt : art == 1 ? UIColor(red: 0.2, green: 0.85, blue: 0.62, alpha: 1) : art == 2 ? UIColor(white: 1, alpha: 0.45) : Self.fehlt, dick = ziel ? 0.028 : art == 2 ? 0.005 : 0.012
+            for y in [boden, boden + h] { waende.addChildNode(stab(l, farbe, waagerecht: true, x: (a[0] + b[0]) / 2, y: y, z: -(a[1] + b[1]) / 2, w: atan2(b[1] - a[1], b[0] - a[0]), dick: dick)) }
+            let fest = (d["fest"] as? [[Double]] ?? []).contains { hypot($0[0] - a[0], $0[1] - a[1]) < 0.01 } // von Hand gesetzt: weiß
+            let fehlt = art != 2 && ecken.indices.contains(i) && ecken[i] == 0 // diese Ecke ist noch nicht gesehen: dick und pink
+            waende.addChildNode(stab(h, i == zielE ? Self.gewaehlt : fest ? .white : fehlt ? Self.fehlt : ziel ? Self.gewaehlt : farbe, waagerecht: false, x: a[0], y: boden + h / 2, z: -a[1], w: 0, dick: i == zielE || fehlt ? 0.04 : fest ? 0.025 : dick))
         }
     }
     /// Von Hand gesetzte Wandpunkte. Der gerade angezielte ist größer und pink, er lässt sich löschen.

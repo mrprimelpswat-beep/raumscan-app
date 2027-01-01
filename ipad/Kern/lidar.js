@@ -27,6 +27,13 @@ export class Durchgang {
     this.teile.push({ o, q: Q.slice(0, n), leer: Float32Array.from(X) }); this.n++; if (this.o) this.weg += Math.min(.5, Math.hypot(o[0] - this.o[0], o[1] - this.o[1])); this.o = o;
   }
   jeder(f, art = "q") { for (const s of this.teile) { const q = s[art]; for (let i = 0; i < q.length; i += 3) f(q[i], q[i + 1], q[i + 2], s.o); } }
+  /** Alles vergessen, was dicht an der Strecke a–b gemessen wurde, damit dort neu gemessen wird. Ergebnis: eine Funktion, die es zurückholt. */
+  vergiss({ a, b }, quer = .4) {
+    const l = Math.hypot(b[0] - a[0], b[1] - a[1]) || 1e-9, r = [(b[0] - a[0]) / l, (b[1] - a[1]) / l], drin = (x, y) => { const u = (x - a[0]) * r[0] + (y - a[1]) * r[1], d = (y - a[1]) * r[0] - (x - a[0]) * r[1]; return u > -.12 && u < l + .12 && Math.abs(d) < quer; }, R = this.raum, weg = R.w.filter((q) => drin(q[0], q[1])), alt = this.teile.map((s) => s.q), teile = [...this.teile];
+    R.w = R.w.filter((q) => !drin(q[0], q[1])); for (const q of weg) R.zelle.delete("w" + Math.round(q[0] / .04) + "/" + Math.round(q[2] / .04) + "/" + Math.round(-q[1] / .04));
+    for (const s of this.teile) { const q = s.q, n = new Float32Array(q.length); let k = 0; for (let i = 0; i < q.length; i += 3) if (!drin(q[i], q[i + 1])) { n[k++] = q[i]; n[k++] = q[i + 1]; n[k++] = q[i + 2]; } if (k < q.length) s.q = n.slice(0, k); }
+    return () => { R.w.push(...weg); teile.forEach((s, i) => { s.q = alt[i]; }); };
+  }
   /** Höhe einer waagerechten Fläche nahe z: Mittelwert vieler kleiner Felder, dazu wie uneben sie ist */
   flaeche(p, z, weit) {
     const H = new Map(); this.jeder((x, y, h) => { if (Math.abs(h - z) < weit) { const k = Math.round((h - z) * 100); H.set(k, (H.get(k) ?? 0) + 1); } }); let b = 0, m = 0; for (const k of H.keys()) { const s = (H.get(k - 1) ?? 0) + H.get(k) + (H.get(k + 1) ?? 0); if (s > m) { m = s; b = k; } } if (m < 60) return null;
@@ -215,6 +222,6 @@ export function nachPunkten(m, Z, nur = null) {
 }
 /** Hat sich die Welt seit dem Scan verschoben? Aus den übrigen Wänden den Versatz [x, y] schätzen; ohne zwei Richtungen bleibt er null. */
 export function versatzWelt(D, m, ohne) {
-  const S = []; m.p.forEach((_, i) => { if (i === ohne) return; const e = kante(m.p, i), L = []; D.jeder((x, y, z) => { const H = z - m.boden; if (H < .4 || H > (m.h ?? 2.4) - .1) return; const dx = x - e.a[0], dy = y - e.a[1], u = dx * e.r[0] + dy * e.r[1], d = dx * e.n[0] + dy * e.n[1]; if (u > .1 && u < e.l - .1 && Math.abs(d) < .12) L.push(d); }); if (L.length > 400) { const v = median(L); if (1.48 * median(L.map((d) => Math.abs(d - v))) < .02) S.push([e.n, v]); } });
+  const S = []; m.p.forEach((_, i) => { if ([ohne].flat().includes(i)) return; const e = kante(m.p, i), L = []; D.jeder((x, y, z) => { const H = z - m.boden; if (H < .4 || H > (m.h ?? 2.4) - .1) return; const dx = x - e.a[0], dy = y - e.a[1], u = dx * e.r[0] + dy * e.r[1], d = dx * e.n[0] + dy * e.n[1]; if (u > .1 && u < e.l - .1 && Math.abs(d) < .12) L.push(d); }); if (L.length > 400) { const v = median(L); if (1.48 * median(L.map((d) => Math.abs(d - v))) < .02) S.push([e.n, v]); } });
   let a = 0, b = 0, c = 0, s = 0, t = 0; for (const [n, v] of S) { a += n[0] * n[0]; b += n[0] * n[1]; c += n[1] * n[1]; s += n[0] * v; t += n[1] * v; } const det = a * c - b * b; return det < .3 ? [0, 0] : [(c * s - b * t) / det, (a * t - b * s) / det];
 }
