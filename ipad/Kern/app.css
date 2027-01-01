@@ -63,3 +63,4 @@ svg.plan { font-family: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-se
 body:has(.kamera) #kurz { bottom: auto; top: calc(200px + env(safe-area-inset-top)); } /* beim Scannen bleiben die Knöpfe unten frei */
 .linienplan { height: min(44vh, 490px); touch-action: none; user-select: none; -webkit-user-select: none; } .linienplan .raumbild { height: 100%; max-height: none; } .raumbild .ecke { fill: var(--blatt); stroke: var(--gruen); stroke-width: .03; cursor: grab; } .raumbild .ecke.an { fill: var(--gruen); }
 .werk { display: grid; gap: 10px; } .pfeile { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; } .pfeile button { padding: 0; min-height: 48px; font-size: 22px; } .links .ziel { min-height: 2.6em; }
+.gross3d .raum3d { height: calc(100vh - 210px); }
